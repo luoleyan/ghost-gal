@@ -1,0 +1,24 @@
+name: Feature Request（功能建议）
+description: 提出新功能建议、引擎兼容优化或工作流改进
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 使用场景与痛点
+      description: 描述在上班摸鱼或主游戏挂机场景中遇到的具体问题。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 描述你期望的交互方式、热键或配置形态。
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: 工程红线与替代方案（可选）
+      description: 注意 GhostGal 遵循零注入与 GPU 零回读原则，如有其他替代思路欢迎补充。

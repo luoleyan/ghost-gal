@@ -1,0 +1,56 @@
+name: Bug Report（缺陷报告）
+description: 反馈捕获异常、窗口恢复、输入转发、DPI 显示或崩溃问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先脱敏个人本地路径、密钥与无关窗口标题。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述实际现象与预期行为。
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动目标游戏 / GhostGal
+        2. 选择收纳策略并附着
+        3. 触发老板键 / 穿透 / 点击操作
+        4. 观察到异常现象
+    validations:
+      required: true
+  - type: input
+    id: os_env
+    attributes:
+      label: 系统与显示环境
+      placeholder: "例如：Windows 11 Build 26100 / 150% DPI (144) / 单屏或双屏 / GPU 型号"
+    validations:
+      required: true
+  - type: input
+    id: target_engine
+    attributes:
+      label: 目标游戏引擎与运行模式
+      placeholder: "例如：Kirikiri / Artemis / Unity / Ren'Py，窗口化或无边框全屏，是否管理员运行"
+    validations:
+      required: true
+  - type: dropdown
+    id: stow_strategy
+    attributes:
+      label: 使用的收纳策略
+      options:
+        - ZBottomAndHideTaskbar（默认）
+        - OffscreenAndHideTaskbar
+        - KeepInPlace
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏诊断信息 / 恢复日志摘要（可选）
+      description: 请勿粘贴包含个人敏感路径或无关进程标题的原始文本。

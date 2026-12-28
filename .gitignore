@@ -1,8 +1,54 @@
-bin/
-obj/
+# Build outputs
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+out/
+artifacts/
+
+# IDE & Editors
 .vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.suo
 *.user
-*.tmp
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+*.swp
+*.swo
+
+# .NET / NuGet / Test results
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
 TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+
+# GhostGal runtime & local scratch artifacts
 active-session*.json
+*.tmp
+*.log
+*.dmp
 .superpowers/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
