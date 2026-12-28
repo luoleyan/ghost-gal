@@ -1,0 +1,38 @@
+{
+  "RunId": "20261228-spike1-smoke",
+  "TimestampUtc": "2026-12-28T09:20:49.9880231+00:00",
+  "TargetKind": "Dummy",
+  "TargetProcessName": "GhostGal.SpikeTargetDummy.exe",
+  "SanitizedTargetPath": "\u003CREDACTED\u003E\\GhostGal.SpikeTargetDummy.exe",
+  "Environment": {
+    "OsVersion": "Microsoft Windows NT 10.0.26300.0",
+    "OsBuild": "26300",
+    "DotNetRuntime": ".NET 10.0.16",
+    "CompileTargetFramework": "net10.0-windows10.0.26100.0",
+    "SupportedOsPlatformVersion": "10.0.19041.0",
+    "CpuDescription": "16 logical cores (X64)",
+    "GpuDescription": "AMD Radeon RX 9070 XT",
+    "MonitorCount": 1,
+    "Monitors": [],
+    "ProcessDpiAwareness": "Default",
+    "PrimaryWindowDpi": 96
+  },
+  "BorderlessProbe": {
+    "ApiAvailable": false,
+    "AccessStatus": "NotRun",
+    "PropertySetSucceeded": false,
+    "ReadbackIsBorderRequired": null,
+    "VisualBorderObservedAbsent": "NotExecuted",
+    "Notes": "Not started."
+  },
+  "StrategyRuns": [],
+  "BossKeyCycles": [],
+  "FinalRestoreSucceeded": true,
+  "JournalDeletedAfterRestore": true,
+  "FinalRestoreSummary": "Journal already cleanly deleted.",
+  "OverallVerdict": "Blocked",
+  "Notes": [
+    "Exception during Spike 1: UnauthorizedAccessException: \u62D2\u7EDD\u8BBF\u95EE\u3002 (0x80070005 (E_ACCESSDENIED))",
+    "Dummy pass validates mechanism only and does NOT substitute for real Galgame validation."
+  ]
+}

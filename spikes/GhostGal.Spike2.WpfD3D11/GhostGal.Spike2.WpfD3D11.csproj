@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>GhostGal.Spike2.WpfD3D11</RootNamespace>
+    <AssemblyName>GhostGal.Spike2.WpfD3D11</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Shaders\CropBlit.hlsl">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GhostGal.SpikeCommon\GhostGal.SpikeCommon.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeWin32\GhostGal.SpikeWin32.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeCapture\GhostGal.SpikeCapture.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeTargetDummy\GhostGal.SpikeTargetDummy.csproj" />
+  </ItemGroup>
+</Project>

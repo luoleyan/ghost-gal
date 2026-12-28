@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>GhostGal.SpikeCrashController</RootNamespace>
+    <AssemblyName>GhostGal.SpikeCrashController</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GhostGal.SpikeCommon\GhostGal.SpikeCommon.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeWin32\GhostGal.SpikeWin32.csproj" />
+  </ItemGroup>
+</Project>

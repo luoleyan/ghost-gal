@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>GhostGal.Spike1.WgcStow</RootNamespace>
+    <AssemblyName>GhostGal.Spike1.WgcStow</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GhostGal.SpikeCommon\GhostGal.SpikeCommon.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeWin32\GhostGal.SpikeWin32.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeCapture\GhostGal.SpikeCapture.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeTargetDummy\GhostGal.SpikeTargetDummy.csproj" />
+  </ItemGroup>
+</Project>

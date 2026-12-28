@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>GhostGal.SpikeCommon</RootNamespace>
+    <AssemblyName>GhostGal.SpikeCommon</AssemblyName>
+  </PropertyGroup>
+</Project>

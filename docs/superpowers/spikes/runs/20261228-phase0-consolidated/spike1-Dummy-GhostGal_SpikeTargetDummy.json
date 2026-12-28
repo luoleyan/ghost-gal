@@ -1,0 +1,163 @@
+{
+  "RunId": "20261228-phase0-consolidated",
+  "TimestampUtc": "2026-12-28T09:44:28.8510164+00:00",
+  "TargetKind": "Dummy",
+  "TargetProcessName": "GhostGal.SpikeTargetDummy.exe",
+  "SanitizedTargetPath": "\u003CREDACTED\u003E\\GhostGal.SpikeTargetDummy.exe",
+  "Environment": {
+    "OsVersion": "Microsoft Windows NT 10.0.26300.0",
+    "OsBuild": "26300",
+    "DotNetRuntime": ".NET 10.0.16",
+    "CompileTargetFramework": "net10.0-windows10.0.26100.0",
+    "SupportedOsPlatformVersion": "10.0.19041.0",
+    "CpuDescription": "16 logical cores (X64)",
+    "GpuDescription": "AMD Radeon RX 9070 XT",
+    "MonitorCount": 1,
+    "Monitors": [],
+    "ProcessDpiAwareness": "Default",
+    "PrimaryWindowDpi": 96
+  },
+  "BorderlessProbe": {
+    "ApiAvailable": true,
+    "AccessStatus": "Allowed",
+    "PropertySetSucceeded": true,
+    "ReadbackIsBorderRequired": false,
+    "VisualBorderObservedAbsent": "NotExecuted (requires human desktop visual observation)",
+    "Notes": "Property write\u002Breadback completed; per MS Docs, unpackaged or denied consent may still render yellow border despite property setter succeeding."
+  },
+  "StrategyRuns": [
+    {
+      "StrategyName": "Baseline_InPlace",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 86,
+        "FirstFrameLatencyMs": 119,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 46,
+        "LongestNoFrameStreakMs": 119,
+        "ElapsedMs": 4117,
+        "AverageFps": 20.89
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "OffscreenFar(-24000,-24000)",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 1,
+        "FirstFrameLatencyMs": 17,
+        "MaxFrameGapMs": 0,
+        "LastFrameToEndGapMs": 4001,
+        "LongestNoFrameStreakMs": 4001,
+        "ElapsedMs": 4018,
+        "AverageFps": 0.25
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "Offscreen1PxEdge(2559,1439)",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 1,
+        "FirstFrameLatencyMs": 18,
+        "MaxFrameGapMs": 0,
+        "LastFrameToEndGapMs": 4006,
+        "LongestNoFrameStreakMs": 4006,
+        "ElapsedMs": 4024,
+        "AverageFps": 0.25
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "ZBottomAndHideTaskbar",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 87,
+        "FirstFrameLatencyMs": 15,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 13,
+        "LongestNoFrameStreakMs": 57,
+        "ElapsedMs": 4021,
+        "AverageFps": 21.64
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "ZBottomAndHideTaskbar",
+      "RunKind": "DiagnosticContentSampling",
+      "Timeline": {
+        "TotalFrames": 66,
+        "FirstFrameLatencyMs": 18,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 2,
+        "LongestNoFrameStreakMs": 57,
+        "ElapsedMs": 3018,
+        "AverageFps": 21.87
+      },
+      "AltTabDegraded": false,
+      "StowWarning": "Separate diagnostic readback pass (excluded from zero-readback performance verdict).",
+      "ContentDiagnostics": {
+        "SampledFrames": 18,
+        "NonBlackFrames": 18,
+        "DistinctContentFrames": 18,
+        "DuplicateFrames": 0,
+        "BlackFrames": 0,
+        "DiagnosticError": null
+      }
+    }
+  ],
+  "BossKeyCycles": [
+    {
+      "HideMode": "SW_HIDE",
+      "WgcPausedBeforeHide": true,
+      "CallbacksObservedAfterPause": 0,
+      "ResumeFirstFrameMs": 19,
+      "ResumeTimedOut": false,
+      "PostResumeTimeline": {
+        "TotalFrames": 43,
+        "FirstFrameLatencyMs": 45,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 48,
+        "LongestNoFrameStreakMs": 57,
+        "ElapsedMs": 2059,
+        "AverageFps": 20.88
+      },
+      "TargetManuallySurfaced": false,
+      "AudioRestored": true
+    },
+    {
+      "HideMode": "SW_MINIMIZE",
+      "WgcPausedBeforeHide": true,
+      "CallbacksObservedAfterPause": 0,
+      "ResumeFirstFrameMs": 18,
+      "ResumeTimedOut": false,
+      "PostResumeTimeline": {
+        "TotalFrames": 44,
+        "FirstFrameLatencyMs": 41,
+        "MaxFrameGapMs": 58,
+        "LastFrameToEndGapMs": 24,
+        "LongestNoFrameStreakMs": 58,
+        "ElapsedMs": 2051,
+        "AverageFps": 21.45
+      },
+      "TargetManuallySurfaced": false,
+      "AudioRestored": true
+    }
+  ],
+  "FinalRestoreSucceeded": true,
+  "JournalDeletedAfterRestore": true,
+  "FinalRestoreSummary": "Identity matched; all mutated attributes restored and journal safely deleted.",
+  "OverallVerdict": "Degraded",
+  "Notes": [
+    "Dummy pass validates mechanism only and does NOT substitute for real Galgame validation.",
+    "At least one stowing strategy froze (e.g. OffscreenFar with 0px monitor overlap on Win11 DWM), while another non-occluding strategy kept continuous frames -\u003E Degraded strategy-specific fallback verified."
+  ]
+}

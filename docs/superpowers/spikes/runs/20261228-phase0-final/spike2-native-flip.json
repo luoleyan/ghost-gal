@@ -1,0 +1,57 @@
+{
+  "RunId": "20261228-phase0-final",
+  "TimestampUtc": "2026-12-28T10:04:09.6920046+00:00",
+  "TargetKind": "Dummy",
+  "TargetProcessName": "GhostGal.SpikeTargetDummy.exe",
+  "RenderMode": "NativeWin32\u002BWpfChild\u002BFlipDiscard",
+  "Environment": {
+    "OsVersion": "Microsoft Windows NT 10.0.26300.0",
+    "OsBuild": "26300",
+    "DotNetRuntime": ".NET 10.0.16",
+    "CompileTargetFramework": "net10.0-windows10.0.26100.0",
+    "SupportedOsPlatformVersion": "10.0.19041.0",
+    "CpuDescription": "16 logical cores (X64)",
+    "GpuDescription": "AMD Radeon RX 9070 XT",
+    "MonitorCount": 1,
+    "Monitors": [],
+    "ProcessDpiAwareness": "PerMonitorV2",
+    "PrimaryWindowDpi": 144
+  },
+  "AlphaRampCyclesCompleted": 50,
+  "PresentCount": 242,
+  "PresentErrorCount": 0,
+  "GpuReadback": {
+    "CodeBoundaryVerdict": "Pass",
+    "CodeBoundaryDetail": "NativeLayeredOverlayHost contains zero ResourceUsage.Staging textures and zero CopyResource/Map calls.",
+    "RuntimeCounterVerdict": "Pass",
+    "RuntimeStagingReadbackCount": 0,
+    "TrackerSelfTestVerified": true,
+    "GraphicsSingleFrameVerdict": "NotExecuted",
+    "GraphicsSingleFrameDetail": "NotExecuted in automated CLI run; RenderDoc/PIX single-frame capture is restricted strictly to self-owned SpikeTargetDummy only (never real games or protected processes)."
+  },
+  "ClickThroughVerdict": "Pass",
+  "ClickThroughSent": 3,
+  "ClickThroughUnderlyingReceived": 3,
+  "FocusChangedDuringClickThrough": false,
+  "DiagnosticVisualCompositionVerdict": "Pass",
+  "DiagnosticFramesSampled": 10,
+  "DiagnosticBlackOrBlankFrames": 0,
+  "DiagnosticVisualDetail": "Desktop BitBlt stage samples (WDA=OFF): sampled=10, black=0, highLuma=[80,73,84,72,83,75,86,76,85,82]",
+  "ExcludeFromCaptureApiVerdict": "Pass",
+  "ExcludeFromCaptureApiSucceeded": true,
+  "ExcludeFromCaptureActualCaptureObservation": "NotExecuted (requires human verification with Snipping Tool / OBS / meeting software)",
+  "Performance": {
+    "StartupPeakWorkingSetMb": 140.09,
+    "RampPeakWorkingSetMb": 142.84,
+    "SteadyMeanWorkingSetMb": 141.16,
+    "SteadyMultiCoreCpuPercent": 0.72,
+    "RampSingleCorePeakCpuPercent": 21.49
+  },
+  "OverallVerdict": "Pass",
+  "Notes": [
+    "NativeLayered SetClickThroughDiag: lwa=True, afterSetLong=0x80800A8, afterSwp=0x80800A8, alphaApiFailures=0, BG_HitTest=UnderlyingDummy.",
+    "Architectural finding: Standard WPF \u003CWindow AllowsTransparency=False\u003E rejects WS_EX_LAYERED on SetWindowLongPtr (SetLayeredWindowAttributes fails with Win32 err 87, breaking both alpha dodge and OS click-through). Using a plain Win32 WS_EX_LAYERED top-level HWND hosting a child WPF HwndSource (chrome/text skins) \u002B child D3D11 SwapChain (stage) \u2014 identical to ghost-tv \u2014 fixes both cleanly.",
+    "Alpha visual transition check (alpha=26 vs alpha=235 desktop BitBlt): lowLuma=[94,81,95,82,74,87,82,98,109,96], highLuma=[80,73,84,72,83,75,86,76,85,82].",
+    "WDA_EXCLUDEFROMCAPTURE actual capture exclusion in Snipping Tool / OBS / meeting share requires manual desktop confirmation (marked NotExecuted)."
+  ]
+}

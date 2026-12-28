@@ -1,0 +1,58 @@
+{
+  "RunId": "20261228-phase0-final",
+  "TimestampUtc": "2026-12-28T10:04:23.6922316+00:00",
+  "TargetKind": "Dummy",
+  "TargetProcessName": "GhostGal.SpikeTargetDummy.exe",
+  "OverlayWindowDpi": 144,
+  "TargetWindowDpi": 144,
+  "MultiMonitorTested": false,
+  "Environment": {
+    "OsVersion": "Microsoft Windows NT 10.0.26300.0",
+    "OsBuild": "26300",
+    "DotNetRuntime": ".NET 10.0.16",
+    "CompileTargetFramework": "net10.0-windows10.0.26100.0",
+    "SupportedOsPlatformVersion": "10.0.19041.0",
+    "CpuDescription": "16 logical cores (X64)",
+    "GpuDescription": "AMD Radeon RX 9070 XT",
+    "MonitorCount": 1,
+    "Monitors": [
+      {
+        "DeviceLabel": "DISPLAY1",
+        "IsPrimary": true,
+        "Width": 3840,
+        "Height": 2160,
+        "DpiX": 144,
+        "DpiY": 144
+      }
+    ],
+    "ProcessDpiAwareness": "PerMonitorV2",
+    "PrimaryWindowDpi": 144
+  },
+  "Tier1": {
+    "KeysSentApiTrue": 20,
+    "KeysReceivedByTarget": 20,
+    "ClicksSentApiTrue": 10,
+    "ClicksReceivedByTarget": 10,
+    "MaxClickPixelError": 0,
+    "WheelSentApiTrue": 5,
+    "WheelReceivedByTarget": 5,
+    "FocusChangedDuringTier1": false,
+    "RealGameObservationStatus": "NotExecuted (Dummy run only; real Galgame requires user-confirmed target and safe repeatable scene)"
+  },
+  "Tier2": {
+    "Executed": false,
+    "Attempts": 5,
+    "ActivationVerifiedCount": 0,
+    "FocusRestoredCount": 0,
+    "KeysSentOnFailedActivation": 0,
+    "P50ElapsedMs": null,
+    "P95ElapsedMs": null,
+    "Notes": "Live Tier 2 SendInput default OFF (NotExecuted); verified 5/5 forced-activation-failure calls emitted 0 keys."
+  },
+  "OverallVerdict": "Pass",
+  "Notes": [
+    "Window DPI measured via GetDpiForWindow: Overlay=144, Target=144 (150% scale).",
+    "Multi-monitor cross-DPI layout: NotExecuted (single-monitor machine).",
+    "Dummy PostMessage pass validates coordinate math \u0026 Win32 message delivery only; real Galgame engine response requires interactive confirmation."
+  ]
+}

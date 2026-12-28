@@ -1,0 +1,17 @@
+GetClassNameW
+CoInitializeEx
+CoUninitialize
+CoTaskMemFree
+IMMDeviceEnumerator
+MMDeviceEnumerator
+IMMDevice
+IAudioClient
+IAudioRenderClient
+ISimpleAudioVolume
+AUDCLNT_SHAREMODE
+_AUDCLNT_BUFFERFLAGS
+EDataFlow
+ERole
+CLSCTX
+COINIT
+WAVEFORMATEX

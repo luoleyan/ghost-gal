@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>GhostGal.Spike3.InputDpi</RootNamespace>
+    <AssemblyName>GhostGal.Spike3.InputDpi</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GhostGal.SpikeCommon\GhostGal.SpikeCommon.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeWin32\GhostGal.SpikeWin32.csproj" />
+    <ProjectReference Include="..\GhostGal.SpikeTargetDummy\GhostGal.SpikeTargetDummy.csproj" />
+  </ItemGroup>
+</Project>

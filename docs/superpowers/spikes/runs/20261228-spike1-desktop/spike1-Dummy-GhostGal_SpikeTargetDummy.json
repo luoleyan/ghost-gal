@@ -1,0 +1,146 @@
+{
+  "RunId": "20261228-spike1-desktop",
+  "TimestampUtc": "2026-12-28T09:21:42.7942859+00:00",
+  "TargetKind": "Dummy",
+  "TargetProcessName": "GhostGal.SpikeTargetDummy.exe",
+  "SanitizedTargetPath": "\u003CREDACTED\u003E\\GhostGal.SpikeTargetDummy.exe",
+  "Environment": {
+    "OsVersion": "Microsoft Windows NT 10.0.26300.0",
+    "OsBuild": "26300",
+    "DotNetRuntime": ".NET 10.0.16",
+    "CompileTargetFramework": "net10.0-windows10.0.26100.0",
+    "SupportedOsPlatformVersion": "10.0.19041.0",
+    "CpuDescription": "16 logical cores (X64)",
+    "GpuDescription": "AMD Radeon RX 9070 XT",
+    "MonitorCount": 1,
+    "Monitors": [],
+    "ProcessDpiAwareness": "Default",
+    "PrimaryWindowDpi": 96
+  },
+  "BorderlessProbe": {
+    "ApiAvailable": true,
+    "AccessStatus": "Allowed",
+    "PropertySetSucceeded": true,
+    "ReadbackIsBorderRequired": false,
+    "VisualBorderObservedAbsent": "NotExecuted (requires human desktop visual observation)",
+    "Notes": "Property write\u002Breadback completed; per MS Docs, unpackaged or denied consent may still render yellow border despite property setter succeeding."
+  },
+  "StrategyRuns": [
+    {
+      "StrategyName": "Baseline_InPlace",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 86,
+        "FirstFrameLatencyMs": 122,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 33,
+        "LongestNoFrameStreakMs": 122,
+        "ElapsedMs": 4116,
+        "AverageFps": 20.89
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "OffscreenAndHideTaskbar",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 1,
+        "FirstFrameLatencyMs": 19,
+        "MaxFrameGapMs": 0,
+        "LastFrameToEndGapMs": 4003,
+        "LongestNoFrameStreakMs": 4003,
+        "ElapsedMs": 4022,
+        "AverageFps": 0.25
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    },
+    {
+      "StrategyName": "OffscreenAndHideTaskbar",
+      "RunKind": "DiagnosticContentSampling",
+      "Timeline": {
+        "TotalFrames": 1,
+        "FirstFrameLatencyMs": 18,
+        "MaxFrameGapMs": 0,
+        "LastFrameToEndGapMs": 3004,
+        "LongestNoFrameStreakMs": 3004,
+        "ElapsedMs": 3022,
+        "AverageFps": 0.33
+      },
+      "AltTabDegraded": false,
+      "StowWarning": "Separate diagnostic readback pass (excluded from zero-readback performance verdict).",
+      "ContentDiagnostics": {
+        "SampledFrames": 1,
+        "NonBlackFrames": 1,
+        "DistinctContentFrames": 1,
+        "DuplicateFrames": 0,
+        "BlackFrames": 0,
+        "DiagnosticError": null
+      }
+    },
+    {
+      "StrategyName": "ZBottomAndHideTaskbar",
+      "RunKind": "FormalZeroReadback",
+      "Timeline": {
+        "TotalFrames": 86,
+        "FirstFrameLatencyMs": 17,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 15,
+        "LongestNoFrameStreakMs": 57,
+        "ElapsedMs": 4018,
+        "AverageFps": 21.4
+      },
+      "AltTabDegraded": false,
+      "StowWarning": null,
+      "ContentDiagnostics": null
+    }
+  ],
+  "BossKeyCycles": [
+    {
+      "HideMode": "SW_HIDE",
+      "WgcPausedBeforeHide": true,
+      "CallbacksObservedAfterPause": 0,
+      "ResumeFirstFrameMs": 20,
+      "ResumeTimedOut": false,
+      "PostResumeTimeline": {
+        "TotalFrames": 44,
+        "FirstFrameLatencyMs": 48,
+        "MaxFrameGapMs": 58,
+        "LastFrameToEndGapMs": 29,
+        "LongestNoFrameStreakMs": 58,
+        "ElapsedMs": 2062,
+        "AverageFps": 21.34
+      },
+      "TargetManuallySurfaced": false,
+      "AudioRestored": true
+    },
+    {
+      "HideMode": "SW_MINIMIZE",
+      "WgcPausedBeforeHide": true,
+      "CallbacksObservedAfterPause": 0,
+      "ResumeFirstFrameMs": 16,
+      "ResumeTimedOut": false,
+      "PostResumeTimeline": {
+        "TotalFrames": 43,
+        "FirstFrameLatencyMs": 40,
+        "MaxFrameGapMs": 57,
+        "LastFrameToEndGapMs": 26,
+        "LongestNoFrameStreakMs": 57,
+        "ElapsedMs": 2045,
+        "AverageFps": 21.03
+      },
+      "TargetManuallySurfaced": false,
+      "AudioRestored": true
+    }
+  ],
+  "FinalRestoreSucceeded": true,
+  "JournalDeletedAfterRestore": true,
+  "FinalRestoreSummary": "Identity matched; all mutated attributes restored and journal safely deleted.",
+  "OverallVerdict": "Blocked",
+  "Notes": [
+    "Dummy pass validates mechanism only and does NOT substitute for real Galgame validation."
+  ]
+}
