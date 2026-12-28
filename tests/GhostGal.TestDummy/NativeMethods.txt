@@ -1,0 +1,10 @@
+GetClassName
+CoInitializeEx
+CoUninitialize
+CoTaskMemFree
+IMMDeviceEnumerator
+IMMDevice
+IAudioClient
+IAudioRenderClient
+ISimpleAudioVolume
+_AUDCLNT_BUFFERFLAGS

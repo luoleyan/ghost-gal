@@ -1,0 +1,27 @@
+// Strictly audited zero-injection Win32 host window APIs for GhostGal.App
+RegisterClassExW
+CreateWindowExW
+DestroyWindow
+DefWindowProcW
+MoveWindow
+ShowWindow
+GetModuleHandleW
+SetWindowPos
+GetClientRect
+GetWindowRect
+ReleaseCapture
+SendMessageW
+WNDCLASSEXW
+WNDPROC
+WINDOW_STYLE
+WINDOW_EX_STYLE
+SHOW_WINDOW_CMD
+SET_WINDOW_POS_FLAGS
+WM_HOTKEY
+WM_SIZE
+WM_DPICHANGED
+WM_NCHITTEST
+WM_LBUTTONDOWN
+WM_MOUSEWHEEL
+WM_NCLBUTTONDOWN
+WM_CLOSE

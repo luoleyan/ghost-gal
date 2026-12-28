@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading;
+using System.Windows;
+using GhostGal.App.Hosting;
+using GhostGal.App.Services;
+using GhostGal.App.Views;
+using GhostGal.Core.Recovery;
+using GhostGal.Platform.Win32;
+
+namespace GhostGal.App;
+
+public partial class App : System.Windows.Application
+{
+    private Mutex? _singleInstanceMutex;
+    private NativeOverlayWindowHost? _overlayHost;
+    private AppLifecycleCoordinator? _coordinator;
+    private TrayIconService? _tray;
+    private TargetPickerWindow? _picker;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        string? benchmarkTargetHwndArg = GetArg(e.Args, "--benchmark-hwnd");
+        string? benchmarkOutPath = GetArg(e.Args, "--benchmark-out");
+        if (!string.IsNullOrWhiteSpace(benchmarkTargetHwndArg) && !string.IsNullOrWhiteSpace(benchmarkOutPath))
+        {
+            int code = await RunBenchmarkModeAsync(long.Parse(benchmarkTargetHwndArg), benchmarkOutPath);
+            Shutdown(code);
+            return;
+        }
+
+        _singleInstanceMutex = new Mutex(true, @"Local\GhostGal_SingleInstance_Mutex", out bool createdNew);
+        if (!createdNew)
+        {
+            System.Windows.MessageBox.Show("GhostGal 已在运行（请查看系统托盘图标）。", "GhostGal", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(0);
+            return;
+        }
+
+        _coordinator = new AppLifecycleCoordinator();
+        _overlayHost = new NativeOverlayWindowHost();
+        _overlayHost.SetVisible(false);
+
+        DispatcherUnhandledException += (_, exArgs) =>
+        {
+            TryEmergencyRestoreOnExit(allowUiTeardown: true);
+            exArgs.Handled = false;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, _) =>
+            TryEmergencyRestoreOnExit(allowUiTeardown: Dispatcher.CheckAccess());
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            TryEmergencyRestoreOnExit(allowUiTeardown: false);
+
+        _tray = new TrayIconService();
+        _tray.OpenPickerRequested += ShowPickerWindow;
+        _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
+        _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
+        _tray.ToggleClickThroughRequested += () => _coordinator.ToggleClickThrough();
+        _tray.EmergencyRestoreRequested += () =>
+        {
+            var report = _coordinator.DetachAndRestore();
+            _tray.ShowBalloon("GhostGal 应急恢复", report.Summary);
+            _picker?.RefreshAll();
+        };
+        _tray.ExitRequested += ShutdownCleanly;
+
+        _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
+        _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
+
+        ShowPickerWindow();
+    }
+
+    private void ShowPickerWindow()
+    {
+        if (_coordinator is null || _overlayHost is null) return;
+        if (_picker is null || !_picker.IsLoaded)
+        {
+            _picker = new TargetPickerWindow(_coordinator, _overlayHost);
+        }
+        _picker.RefreshAll();
+        _picker.Show();
+        _picker.Activate();
+    }
+
+    private async Task<int> RunBenchmarkModeAsync(long targetHwnd, string outPath)
+    {
+        string tempJournal = Path.Combine(Path.GetTempPath(), $"GhostGal_Bench_{Guid.NewGuid():N}.json");
+        using var host = new NativeOverlayWindowHost(x: 180, y: 180, width: 640, height: 420);
+        using var coordinator = new AppLifecycleCoordinator(tempJournal);
+        try
+        {
+            var identity = TargetWindowInspector.TryCaptureIdentity(targetHwnd)
+                ?? throw new InvalidOperationException("Unable to inspect benchmark target HWND.");
+            var candidate = new CandidateWindowInfo(
+                targetHwnd, identity.Pid, Path.GetFileName(identity.NormalizedExePath),
+                "BenchmarkTarget", identity.WindowClassName, identity.NormalizedExePath,
+                TargetWindowInspector.GetWindowDpi(targetHwnd), false);
+
+            var attach = coordinator.Attach(candidate, StowStrategy.ZBottomAndHideTaskbar, host);
+            if (!attach.Succeeded) return 2;
+
+            await Task.Delay(1000); // Warm-up
+
+            using var proc = Process.GetCurrentProcess();
+            var cpuStart = proc.TotalProcessorTime;
+            var sw = Stopwatch.StartNew();
+
+            var totalWsSamples = new List<double>();
+            var privateBytesSamples = new List<double>();
+            var privateWsSamples = new List<double>();
+            var gcHeapSamples = new List<double>();
+
+            for (int i = 0; i < 15; i++)
+            {
+                await Task.Delay(200);
+                proc.Refresh();
+                totalWsSamples.Add(proc.WorkingSet64 / (1024.0 * 1024.0));
+                privateBytesSamples.Add(proc.PrivateMemorySize64 / (1024.0 * 1024.0));
+                gcHeapSamples.Add(GC.GetTotalMemory(false) / (1024.0 * 1024.0));
+                double? pws = TrySamplePrivateWorkingSetMb(proc.Id);
+                if (pws.HasValue) privateWsSamples.Add(pws.Value);
+            }
+
+            sw.Stop();
+            double cpuMultiCorePct = Math.Round(
+                ((proc.TotalProcessorTime - cpuStart).TotalSeconds / (Math.Max(0.1, sw.Elapsed.TotalSeconds) * Environment.ProcessorCount)) * 100.0, 2);
+
+            long presents = host.Renderer.PresentCount;
+            long presentErrors = host.Renderer.PresentErrorCount;
+            string backend = host.Renderer.ActiveBackend.ToString();
+
+            var restore = coordinator.DetachAndRestore();
+
+            var payload = new
+            {
+                Configuration =
+#if DEBUG
+                    "Debug",
+#else
+                    "Release",
+#endif
+                DotNetRuntime = RuntimeInformation.FrameworkDescription,
+                OsBuild = Environment.OSVersion.Version.Build.ToString(),
+                RenderBackend = backend,
+                PresentCount = presents,
+                PresentErrorCount = presentErrors,
+                SteadyMultiCoreCpuPercent = cpuMultiCorePct,
+                MeanTotalWorkingSetMb = Math.Round(totalWsSamples.Average(), 2),
+                MeanPrivateWorkingSetMb = privateWsSamples.Count > 0 ? Math.Round(privateWsSamples.Average(), 2) : (double?)null,
+                MeanPrivateBytesMb = Math.Round(privateBytesSamples.Average(), 2),
+                MeanManagedGcHeapMb = Math.Round(gcHeapSamples.Average(), 2),
+                JournalDeletedOnDetach = restore.JournalDeleted,
+            };
+
+            string? dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            return (presentErrors == 0 && presents > 0 && restore.JournalDeleted) ? 0 : 3;
+        }
+        finally
+        {
+            try { coordinator.DetachAndRestore(); } catch { }
+            if (File.Exists(tempJournal)) { try { File.Delete(tempJournal); } catch { } }
+        }
+    }
+
+    private static double? TrySamplePrivateWorkingSetMb(int pid)
+    {
+        try
+        {
+            var ex2 = new PROCESS_MEMORY_COUNTERS_EX2 { cb = (uint)Marshal.SizeOf<PROCESS_MEMORY_COUNTERS_EX2>() };
+            if (GetProcessMemoryInfoEx2(Process.GetCurrentProcess().Handle, ref ex2, ex2.cb))
+            {
+                return ex2.PrivateWorkingSetSize / (1024.0 * 1024.0);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_MEMORY_COUNTERS_EX2
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize;
+        public nuint WorkingSetSize;
+        public nuint QuotaPeakPagedPoolUsage;
+        public nuint QuotaPagedPoolUsage;
+        public nuint QuotaPeakNonPagedPoolUsage;
+        public nuint QuotaNonPagedPoolUsage;
+        public nuint PagefileUsage;
+        public nuint PeakPagefileUsage;
+        public nuint PrivateUsage;
+        public nuint PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+
+    [DllImport("psapi.dll", EntryPoint = "GetProcessMemoryInfo", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessMemoryInfoEx2(nint hProcess, ref PROCESS_MEMORY_COUNTERS_EX2 ppsmemCounters, uint cb);
+
+    private static string? GetArg(string[] args, string name)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) return args[i + 1];
+            if (args[i].StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)) return args[i][(name.Length + 1)..];
+        }
+        return null;
+    }
+
+    private void TryEmergencyRestoreOnExit(bool allowUiTeardown)
+    {
+        try
+        {
+            if (allowUiTeardown)
+            {
+                _coordinator?.DetachAndRestore();
+            }
+            else
+            {
+                // Off-dispatcher thread crash or ProcessExit: execute journal-only recovery with zero UI calls.
+                _coordinator?.RecoverFromJournal();
+            }
+        }
+        catch { }
+    }
+
+    private void ShutdownCleanly()
+    {
+        TryEmergencyRestoreOnExit(allowUiTeardown: true);
+        _picker?.Close();
+        _tray?.Dispose();
+        _coordinator?.Dispose();
+        _overlayHost?.Dispose();
+        try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+        _singleInstanceMutex?.Dispose();
+        Shutdown(0);
+    }
+}

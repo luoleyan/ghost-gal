@@ -1,0 +1,139 @@
+<Window x:Class="GhostGal.App.Views.TargetPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GhostGal M1 — 选择目标游戏窗口"
+        Width="740"
+        Height="520"
+        MinWidth="620"
+        MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF0F172A"
+        Foreground="#FFF1F5F9">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Unresolved Recovery Journal Banner (blocks attach until safely resolved) -->
+        <Border x:Name="JournalBanner"
+                Grid.Row="0"
+                Visibility="Collapsed"
+                Background="#FF451A03"
+                BorderBrush="#FFF59E0B"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,10"
+                Margin="0,0,0,12">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="BtnRecoverJournal"
+                        DockPanel.Dock="Right"
+                        Content="安全恢复上次会话"
+                        Padding="12,5"
+                        Margin="12,0,0,0"
+                        Background="#FFD97706"
+                        Foreground="#FF0F172A"
+                        FontWeight="SemiBold"
+                        Click="OnRecoverJournalClick" />
+                <StackPanel>
+                    <TextBlock Text="检测到上次未完成恢复的会话日志 (active-session.json)"
+                               FontWeight="Bold"
+                               Foreground="#FFFEF3C7" />
+                    <TextBlock x:Name="TxtJournalStatus"
+                               Text="为避免覆盖原窗口恢复记录，已暂停附着新游戏，请先点击右侧按钮执行安全恢复。"
+                               Foreground="#FFFDE68A"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Header & Refresh -->
+        <DockPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right"
+                    Content="刷新窗口列表"
+                    Padding="12,5"
+                    Background="#FF1E293B"
+                    Foreground="#FFE2E8F0"
+                    BorderBrush="#FF475569"
+                    Click="OnRefreshClick" />
+            <StackPanel>
+                <TextBlock Text="选择运行中的原生 Galgame 窗口" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="默认使用 ZBottom 隐藏任务栏与 Alt+Tab（零注入捕获）；标有 UIPI 受限的管理员窗口无法被标准权限附着。"
+                           Foreground="#FF94A3B8"
+                           FontSize="12"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Candidate List -->
+        <ListView x:Name="ListCandidates"
+                  Grid.Row="2"
+                  Background="#FF1E293B"
+                  Foreground="#FFF1F5F9"
+                  BorderBrush="#FF334155"
+                  SelectionMode="Single"
+                  SelectionChanged="OnSelectionChanged">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="进程名" Width="170" DisplayMemberBinding="{Binding ProcessName}" />
+                    <GridViewColumn Header="窗口标题" Width="280" DisplayMemberBinding="{Binding Title}" />
+                    <GridViewColumn Header="DPI" Width="60" DisplayMemberBinding="{Binding WindowDpi}" />
+                    <GridViewColumn Header="权限 / 兼容提示" Width="175" DisplayMemberBinding="{Binding AccessStatusLabel}" />
+                </GridView>
+            </ListView.View>
+        </ListView>
+
+        <!-- Strategy & Options -->
+        <Border Grid.Row="3" Background="#FF1E293B" CornerRadius="6" Padding="12,10" Margin="0,12,0,10">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="收纳策略：" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#FFCBD5E1" />
+                    <ComboBox x:Name="CmbStrategy" Width="250" SelectedIndex="0">
+                        <ComboBoxItem Tag="ZBottomAndHideTaskbar" Content="ZBottom 置底并隐身（推荐默认）" />
+                        <ComboBoxItem Tag="OffscreenAndHideTaskbar" Content="移出屏外并隐身（部分引擎可能停帧）" />
+                        <ComboBoxItem Tag="KeepInPlace" Content="保持原位不收纳（老板键请留意原窗）" />
+                    </ComboBox>
+                </StackPanel>
+
+                <CheckBox x:Name="ChkExcludeCapture"
+                          DockPanel.Dock="Right"
+                          Content="尝试防录屏排除 (WDA_EXCLUDEFROMCAPTURE)"
+                          Foreground="#FFCBD5E1"
+                          VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- Status & Actions -->
+        <DockPanel Grid.Row="4">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="关闭"
+                        Width="84"
+                        Padding="0,6"
+                        Margin="0,0,8,0"
+                        Background="#FF1E293B"
+                        Foreground="#FFE2E8F0"
+                        BorderBrush="#FF475569"
+                        Click="OnCloseClick" />
+                <Button x:Name="BtnAttach"
+                        Content="附着并投影"
+                        Width="120"
+                        Padding="0,6"
+                        Background="#FF2563EB"
+                        Foreground="White"
+                        FontWeight="SemiBold"
+                        IsEnabled="False"
+                        Click="OnAttachClick" />
+            </StackPanel>
+            <TextBlock x:Name="TxtFooterStatus"
+                       VerticalAlignment="Center"
+                       Foreground="#FF94A3B8"
+                       FontSize="12"
+                       TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Grid>
+</Window>

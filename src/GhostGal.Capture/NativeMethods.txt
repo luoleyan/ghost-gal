@@ -1,0 +1,6 @@
+DCompositionCreateDevice
+IDCompositionDevice
+IDCompositionTarget
+IDCompositionVisual
+IDXGIDevice
+IsWindow
