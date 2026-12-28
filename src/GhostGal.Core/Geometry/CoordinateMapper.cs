@@ -78,4 +78,61 @@ public static class CoordinateMapper
         int py = Math.Clamp((int)Math.Round(targetNormY * targetClientSize.Height), 0, targetClientSize.Height - 1);
         return new PixelPoint(px, py);
     }
+
+    /// <summary>
+    /// Maps an overlay stage click coordinate (physical pixels) through the actual WGC captured frame size
+    /// and the target window's outer frame vs client screen rectangles (accounting for titlebar and window borders).
+    /// Returns null if the click falls inside Aspect-Fit letterbox/pillarbox bars OR outside the target's client area.
+    /// </summary>
+    public static PixelPoint? MapStageToWindowClient(
+        double overlayX,
+        double overlayY,
+        PixelSize stageSize,
+        PixelSize capturedFrameSize,
+        PixelRect frameScreenRect,
+        PixelRect clientScreenRect,
+        NormalizedRect? cropRect)
+    {
+        if (stageSize.Width <= 0 || stageSize.Height <= 0 ||
+            capturedFrameSize.Width <= 0 || capturedFrameSize.Height <= 0 ||
+            frameScreenRect.Width <= 0 || frameScreenRect.Height <= 0 ||
+            clientScreenRect.Width <= 0 || clientScreenRect.Height <= 0)
+        {
+            return null;
+        }
+
+        var crop = cropRect ?? NormalizedRect.Full;
+        var (scaleX, scaleY, offsetX, offsetY) = ComputeAspectFitNormalized(stageSize, capturedFrameSize, crop);
+
+        double normStageX = overlayX / stageSize.Width;
+        double normStageY = overlayY / stageSize.Height;
+
+        if (normStageX < offsetX || normStageX > offsetX + scaleX ||
+            normStageY < offsetY || normStageY > offsetY + scaleY)
+        {
+            return null;
+        }
+
+        double localU = (normStageX - offsetX) / scaleX;
+        double localV = (normStageY - offsetY) / scaleY;
+
+        double frameNormX = crop.X + (localU * crop.Width);
+        double frameNormY = crop.Y + (localV * crop.Height);
+
+        double screenX = frameScreenRect.Left + (frameNormX * frameScreenRect.Width);
+        double screenY = frameScreenRect.Top + (frameNormY * frameScreenRect.Height);
+
+        double clientX = screenX - clientScreenRect.Left;
+        double clientY = screenY - clientScreenRect.Top;
+
+        if (clientX < 0 || clientX >= clientScreenRect.Width ||
+            clientY < 0 || clientY >= clientScreenRect.Height)
+        {
+            return null;
+        }
+
+        int px = Math.Clamp((int)Math.Round(clientX), 0, clientScreenRect.Width - 1);
+        int py = Math.Clamp((int)Math.Round(clientY), 0, clientScreenRect.Height - 1);
+        return new PixelPoint(px, py);
+    }
 }

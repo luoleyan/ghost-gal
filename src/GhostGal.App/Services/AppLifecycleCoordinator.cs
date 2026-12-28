@@ -33,6 +33,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private readonly WgcCaptureSession _wgc = new();
     private readonly DodgeAnimator _dodge = new(normalAlpha: 235, dodgedAlpha: 26, lerpFactor: 0.25);
     private readonly TopmostGuard _topmostGuard = new();
+    private readonly WarningAggregator _warnings = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dispatcher _dispatcher;
 
@@ -40,6 +41,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private DispatcherTimer? _runtimeTimer;
     private CandidateWindowInfo? _attachedTarget;
     private PreBossState? _preBossState;
+    private long _lifecycleEpoch;
     private long _lastFgHwnd;
     private long _nextTopmostTickMs;
     private bool _isMutedUi;
@@ -48,7 +50,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public OverlaySessionState SessionState { get; } = new();
     public DiagnosticLogRing Log { get; } = new(200);
     public string JournalPath => _journalPath;
-    public int CallbacksObservedAfterLastPause => _wgc.CallbacksObservedAfterPause;
+    public int CallbacksObservedAfterLastPause => _wgc.CallbacksExecutedAfterPause;
+    public string? ActiveWarning => _warnings.FormatCombined();
 
     public event Action<string?>? WarningChanged;
     public event Action<OverlayRunState>? RunStateChanged;
@@ -77,6 +80,25 @@ public sealed class AppLifecycleCoordinator : IDisposable
         return report;
     }
 
+    public void SetWarning(string key, string? message)
+    {
+        _warnings.Set(key, message);
+        PublishWarnings();
+    }
+
+    public void ClearWarning(string key)
+    {
+        _warnings.Clear(key);
+        PublishWarnings();
+    }
+
+    private void PublishWarnings()
+    {
+        string? combined = _warnings.FormatCombined();
+        _host?.Chrome.UpdateWarning(combined);
+        WarningChanged?.Invoke(combined);
+    }
+
     public AttachResult Attach(CandidateWindowInfo target, StowStrategy strategy, NativeOverlayWindowHost host)
     {
         if (target.IsElevatedOrInaccessible)
@@ -96,6 +118,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         try
         {
             DetachAndRestore();
+            Interlocked.Increment(ref _lifecycleEpoch);
+            _warnings.ClearAll();
             _host = host;
             WireHostEvents(host);
 
@@ -104,15 +128,14 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
             var borderless = _wgc.Start(target.Hwnd, host.Renderer.Device, (tex, _, _) => host.Renderer.RenderTexture(tex));
 
-            var warnings = new List<string>();
-            if (!string.IsNullOrWhiteSpace(stow.Warning)) warnings.Add(stow.Warning);
-            if (!borderless.PropertySetSucceeded) warnings.Add($"去黄框已降级: {borderless.AccessStatus}");
+            if (!string.IsNullOrWhiteSpace(stow.Warning)) _warnings.Set("stow", stow.Warning);
+            if (!borderless.PropertySetSucceeded) _warnings.Set("borderless", $"去黄框已降级: {borderless.AccessStatus}");
 
             var hkResults = _hotkeys.RegisterAll(host.TopHwnd, HotkeyPresets.DefaultM1());
             var hkFailed = hkResults.Where(r => !r.Succeeded).Select(r => r.Binding.Action.ToString()).ToList();
             if (hkFailed.Count > 0)
             {
-                warnings.Add($"热键冲突: {string.Join(",", hkFailed)}");
+                _warnings.Set("hotkey", $"热键冲突: {string.Join(",", hkFailed)}");
             }
 
             _attachedTarget = target;
@@ -127,9 +150,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.Chrome.UpdateTargetLabel($"{target.ProcessName} [{strategy}]");
             host.Chrome.UpdateMuteVisual(_isMutedUi);
 
-            string? combinedWarn = warnings.Count > 0 ? string.Join(" | ", warnings) : null;
-            host.Chrome.UpdateWarning(combinedWarn);
-            WarningChanged?.Invoke(combinedWarn);
+            PublishWarnings();
+            string? combinedWarn = _warnings.FormatCombined();
             RunStateChanged?.Invoke(SessionState.RunState);
 
             StartRuntimeTimer();
@@ -163,7 +185,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_attachedTarget is null) return;
         bool next = !_isMutedUi;
-        if (_audio.TrySetProcessMute(_attachedTarget.Pid, next))
+        if (TargetWindowStower.SetManualAudioMute(_attachedTarget.Pid, next, _journalPath, _audio))
         {
             _isMutedUi = next;
             _host?.Chrome.UpdateMuteVisual(next);
@@ -173,6 +195,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public bool EnterBossHidden()
     {
         if (_attachedTarget is null || !SessionState.TryEnterBossHidden()) return false;
+        Interlocked.Increment(ref _lifecycleEpoch);
 
         // Strict ordering: Pause & drain WGC callbacks BEFORE hiding overlay or target window.
         _wgc.Pause();
@@ -195,27 +218,64 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
     public async Task<bool> ExitBossHiddenAsync()
     {
-        if (_attachedTarget is null || _preBossState is null || !SessionState.TryExitBossHidden()) return false;
+        var target = _attachedTarget;
+        var preBoss = _preBossState;
+        if (target is null || preBoss is null || !SessionState.TryExitBossHidden()) return false;
+        long myEpoch = Interlocked.Increment(ref _lifecycleEpoch);
+
+        if (!TargetWindowInspector.IsWindowValid(target.Hwnd))
+        {
+            Log.Add("Info", "Target window exited while BossHidden; auto-detaching and cleaning journal.");
+            DetachAndRestore();
+            return false;
+        }
 
         // Strict ordering: Restore target (PreBossState) -> Resume WGC -> Show overlay.
         var unboss = TargetWindowStower.ExitBossHidden(
-            _attachedTarget.Hwnd,
+            target.Hwnd,
             SessionState.CurrentStowStrategy,
             DefaultOffscreenOrigin,
-            _preBossState,
+            preBoss,
             _journalPath,
             _audio);
         _preBossState = null;
 
+        _isMutedUi = _audio.TryGetProcessAudioState(target.Pid).IsMuted;
+        _host?.Chrome.UpdateMuteVisual(_isMutedUi);
+
         if (unboss.TargetManuallySurfaced)
         {
-            _host?.Chrome.UpdateWarning("检测到老板键期间目标窗口已被手动唤出，已保持前台可见");
+            SetWarning("unboss", "检测到老板键期间目标窗口已被手动唤出，已保持前台可见");
+        }
+        else
+        {
+            ClearWarning("unboss");
         }
 
-        var resume = await _wgc.ResumeAsync(TimeSpan.FromSeconds(3));
+        (long? FirstFrameMs, bool TimedOut, WgcBorderlessStatus? Status) resume;
+        try
+        {
+            resume = await _wgc.ResumeAsync(TimeSpan.FromSeconds(3));
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"WGC resume failed after BossHidden (target may have closed): {ex.Message}");
+            if (!_disposed && Volatile.Read(ref _lifecycleEpoch) == myEpoch)
+            {
+                DetachAndRestore();
+            }
+            return false;
+        }
+
+        // Re-check lifecycle epoch after await so concurrent EnterBossHidden / DetachAndRestore / TargetClosed never resurrects overlay.
+        if (_disposed || Volatile.Read(ref _lifecycleEpoch) != myEpoch || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return false;
+        }
+
         if (resume.TimedOut)
         {
-            _host?.Chrome.UpdateWarning("老板键恢复后 WGC 首帧超时（目标窗口可能处于不可捕获态）");
+            SetWarning("unboss", "老板键恢复后 WGC 首帧超时（目标窗口可能处于不可捕获态）");
         }
 
         _topmostGuard.ResetBackoff();
@@ -238,25 +298,59 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
+    public async Task ExitBossHiddenSafeAsync()
+    {
+        try
+        {
+            await ExitBossHiddenAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Error", $"Unhandled exception in ExitBossHiddenAsync: {ex.Message}");
+        }
+    }
+
+    private async Task RunGuardedAsync(Func<Task> action, string opName)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Error", $"Unhandled exception in {opName}: {ex.Message}");
+        }
+    }
+
     public RestoreReport DetachAndRestore()
     {
-        _runtimeTimer?.Stop();
-        _hotkeys.UnregisterAll();
-        try { _wgc.Pause(); } catch { }
-
-        if (_host is not null)
+        Interlocked.Increment(ref _lifecycleEpoch);
+        RestoreReport report;
+        try
         {
-            UnwireHostEvents(_host);
-            _host.SetClickThrough(false);
-            _host.SetVisible(false);
+            try { _runtimeTimer?.Stop(); } catch { }
+            try { _hotkeys.UnregisterAll(); } catch { }
+            try { _wgc.Pause(); } catch { }
+
+            if (_host is not null)
+            {
+                try { UnwireHostEvents(_host); } catch { }
+                try { _host.SetClickThrough(false); } catch { }
+                try { _host.SetVisible(false); } catch { }
+            }
+
+            _attachedTarget = null;
+            _preBossState = null;
+            _warnings.ClearAll();
+            SessionState.MarkDetached();
+            try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
+        }
+        finally
+        {
+            report = RecoverFromJournal();
         }
 
-        _attachedTarget = null;
-        _preBossState = null;
-        SessionState.MarkDetached();
-        RunStateChanged?.Invoke(OverlayRunState.Detached);
-
-        return RecoverFromJournal();
+        return report;
     }
 
     private void OnCapturedTargetClosed()
@@ -329,7 +423,11 @@ public sealed class AppLifecycleCoordinator : IDisposable
             }
             if (!string.IsNullOrWhiteSpace(decision.Warning))
             {
-                _host.Chrome.UpdateWarning(decision.Warning);
+                SetWarning("topmost", decision.Warning);
+            }
+            else if (!occluded && !decision.IsBackedOff)
+            {
+                ClearWarning("topmost");
             }
             _nextTopmostTickMs = nowMs + decision.NextCheckDelayMs;
         }
@@ -342,7 +440,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         switch (action)
         {
             case HotkeyAction.BossKey:
-                _ = ToggleBossHiddenAsync();
+                _ = RunGuardedAsync(ToggleBossHiddenAsync, nameof(ToggleBossHiddenAsync));
                 break;
             case HotkeyAction.ToggleClickThrough:
                 ToggleClickThrough();
@@ -365,13 +463,30 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
+    private PixelPoint? MapStagePointToTargetClient(PixelPoint stagePt)
+    {
+        if (_attachedTarget is null || _host is null) return null;
+
+        var capturedSize = _host.Renderer.LastSourceSize;
+        var rects = TargetWindowInspector.TryGetDwmFrameAndClientScreenRects(_attachedTarget.Hwnd);
+        if (rects is { } r && capturedSize.Width > 1 && capturedSize.Height > 1)
+        {
+            return CoordinateMapper.MapStageToWindowClient(
+                stagePt.X, stagePt.Y, _host.StageSize, capturedSize,
+                r.FrameScreenRect, r.ClientScreenRect, null);
+        }
+
+        var clientSize = TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
+        return clientSize is { } cs
+            ? CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, cs, null)
+            : null;
+    }
+
     private void OnStageLeftClicked(PixelPoint stagePt)
     {
         if (_attachedTarget is null || _host is null || SessionState.RunState != OverlayRunState.AttachedActive) return;
-        var clientSize = TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
-        if (clientSize is null) return;
 
-        var mapped = CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, clientSize.Value, null);
+        var mapped = MapStagePointToTargetClient(stagePt);
         if (mapped is { } targetPt)
         {
             InputForwarder.SendPostMessageClick(_attachedTarget.Hwnd, targetPt);
@@ -381,10 +496,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private void OnStageMouseWheeled(PixelPoint stagePt, int delta)
     {
         if (_attachedTarget is null || _host is null || SessionState.RunState != OverlayRunState.AttachedActive) return;
-        var clientSize = TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
-        if (clientSize is null) return;
 
-        var mapped = CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, clientSize.Value, null);
+        var mapped = MapStagePointToTargetClient(stagePt);
         if (mapped is { } targetPt)
         {
             InputForwarder.SendPostMessageWheel(_attachedTarget.Hwnd, targetPt, delta);

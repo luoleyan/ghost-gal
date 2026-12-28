@@ -68,6 +68,11 @@ public static class RecoveryStateMachine
             return false;
         }
 
+        if (journal.Stages is null)
+        {
+            return false;
+        }
+
         foreach (var stage in journal.Stages.Values)
         {
             bool safeTerminal = stage is MutationStage.None

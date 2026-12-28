@@ -47,16 +47,18 @@ public partial class App : System.Windows.Application
 
         DispatcherUnhandledException += (_, exArgs) =>
         {
-            TryEmergencyRestoreOnExit();
+            TryEmergencyRestoreOnExit(allowUiTeardown: true);
             exArgs.Handled = false;
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => TryEmergencyRestoreOnExit();
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => TryEmergencyRestoreOnExit();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) =>
+            TryEmergencyRestoreOnExit(allowUiTeardown: Dispatcher.CheckAccess());
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            TryEmergencyRestoreOnExit(allowUiTeardown: false);
 
         _tray = new TrayIconService();
         _tray.OpenPickerRequested += ShowPickerWindow;
         _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
-        _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenAsync();
+        _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
         _tray.ToggleClickThroughRequested += () => _coordinator.ToggleClickThrough();
         _tray.EmergencyRestoreRequested += () =>
         {
@@ -212,14 +214,26 @@ public partial class App : System.Windows.Application
         return null;
     }
 
-    private void TryEmergencyRestoreOnExit()
+    private void TryEmergencyRestoreOnExit(bool allowUiTeardown)
     {
-        try { _coordinator?.DetachAndRestore(); } catch { }
+        try
+        {
+            if (allowUiTeardown)
+            {
+                _coordinator?.DetachAndRestore();
+            }
+            else
+            {
+                // Off-dispatcher thread crash or ProcessExit: execute journal-only recovery with zero UI calls.
+                _coordinator?.RecoverFromJournal();
+            }
+        }
+        catch { }
     }
 
     private void ShutdownCleanly()
     {
-        TryEmergencyRestoreOnExit();
+        TryEmergencyRestoreOnExit(allowUiTeardown: true);
         _picker?.Close();
         _tray?.Dispose();
         _coordinator?.Dispose();

@@ -241,4 +241,24 @@ public sealed class TargetWindowStowerIntegrationTests : IDisposable
         Assert.Equal(IdentityVerificationStatus.TargetProcessConfirmedExited, exitedRestore.IdentityStatus);
         Assert.True(exitedRestore.JournalDeleted);
     }
+
+    [Fact]
+    public void RestoreFromJournal_WhenJournalCorruptOrIncomplete_FailsClosedWithoutThrowingAndRetainsFile()
+    {
+        var audio = new WasapiProcessAudioController();
+
+        string pCorrupt = Path.Combine(_tempDir, "j-corrupt.json");
+        File.WriteAllText(pCorrupt, "{ bad-json");
+        var r1 = TargetWindowStower.RestoreFromJournal(pCorrupt, audio);
+        Assert.Equal(IdentityVerificationStatus.IdentityUnverifiable, r1.IdentityStatus);
+        Assert.False(r1.JournalDeleted);
+        Assert.True(File.Exists(pCorrupt));
+
+        string pEmpty = Path.Combine(_tempDir, "j-empty.json");
+        File.WriteAllText(pEmpty, "{}");
+        var r2 = TargetWindowStower.RestoreFromJournal(pEmpty, audio);
+        Assert.Equal(IdentityVerificationStatus.IdentityUnverifiable, r2.IdentityStatus);
+        Assert.False(r2.JournalDeleted);
+        Assert.True(File.Exists(pEmpty));
+    }
 }

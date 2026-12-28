@@ -93,11 +93,14 @@ public sealed class RecoveryStateMachineAndStoreTests : IDisposable
     }
 
     [Fact]
-    public void EnsureNoUnresolvedJournal_WhenJsonCorrupt_ThrowsInvalidOperationExceptionFailClosed()
+    public void EnsureNoUnresolvedJournal_WhenJsonCorruptOrIncomplete_ThrowsInvalidOperationExceptionFailClosed()
     {
         string path = Path.Combine(_tempDir, "active-session.json");
         File.WriteAllText(path, "{ corrupt-json");
+        Assert.Throws<InvalidOperationException>(() => RecoveryJournalStore.EnsureNoUnresolvedJournal(path));
 
+        // Valid JSON object missing required fields (Identity / OriginalSnapshot / Stages) must also fail closed, never NRE!
+        File.WriteAllText(path, "{}");
         Assert.Throws<InvalidOperationException>(() => RecoveryJournalStore.EnsureNoUnresolvedJournal(path));
     }
 

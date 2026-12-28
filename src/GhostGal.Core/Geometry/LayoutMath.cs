@@ -39,4 +39,14 @@ public static class LayoutMath
 
         return ClampToWorkArea(new PixelRect(left, top, left + w, top + h), workArea);
     }
+
+    /// <summary>
+    /// Converts a WPF DIP dimension into physical pixels for a PerMonitorV2 Win32 container HWND.
+    /// </summary>
+    public static int ScaleDipToPhysicalPx(int dip, uint dpi)
+    {
+        if (dip <= 0) return 0;
+        uint effectiveDpi = dpi == 0 ? 96u : dpi;
+        return Math.Max(1, (int)Math.Round(dip * (effectiveDpi / 96.0), MidpointRounding.AwayFromZero));
+    }
 }

@@ -120,4 +120,39 @@ public sealed class OverlayStateMachinesTests
         Assert.False(state.IsLatestFocusSeq(seq1));
         Assert.True(state.IsLatestFocusSeq(seq2));
     }
+
+    [Fact]
+    public void ProcessIntegrityPolicy_DetectsHighIntegrityUipiElevation()
+    {
+        const uint MediumIl = 0x2000;
+        const uint HighIl = 0x3000;
+        const uint SystemIl = 0x4000;
+
+        Assert.True(ProcessIntegrityPolicy.IsHigherIntegrity(HighIl, MediumIl));
+        Assert.True(ProcessIntegrityPolicy.IsHigherIntegrity(SystemIl, HighIl));
+        Assert.False(ProcessIntegrityPolicy.IsHigherIntegrity(MediumIl, MediumIl));
+        Assert.False(ProcessIntegrityPolicy.IsHigherIntegrity(HighIl, HighIl));
+        Assert.False(ProcessIntegrityPolicy.IsHigherIntegrity(MediumIl, HighIl));
+    }
+
+    [Fact]
+    public void WarningAggregator_PreservesMultipleActiveWarningsAndClearsIndividualKeys()
+    {
+        var agg = new WarningAggregator();
+        Assert.Null(agg.FormatCombined());
+
+        agg.Set("hotkey", "热键冲突: BossKey");
+        agg.Set("wda", "防录屏失败");
+        string? combined = agg.FormatCombined();
+        Assert.NotNull(combined);
+        Assert.Contains("热键冲突", combined!);
+        Assert.Contains("防录屏失败", combined!);
+
+        agg.Set("topmost", "置顶遮挡");
+        agg.Clear("topmost");
+        string? afterClear = agg.FormatCombined();
+        Assert.NotNull(afterClear);
+        Assert.Contains("热键冲突", afterClear!);
+        Assert.DoesNotContain("置顶遮挡", afterClear!);
+    }
 }

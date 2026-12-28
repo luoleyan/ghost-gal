@@ -64,5 +64,30 @@ public sealed class CoordinateMapperAndLayoutTests
         // Within 16px snap threshold snaps cleanly to top-left corner.
         var snapped = LayoutMath.SnapToEdges(new PixelRect(10, 12, 650, 372), workArea, snapDistancePx: 16);
         Assert.Equal(new PixelRect(0, 0, 640, 360), snapped);
+
+        // DIP -> physical pixel scaling at 100%, 125%, 150% DPI.
+        Assert.Equal(36, LayoutMath.ScaleDipToPhysicalPx(36, 96));
+        Assert.Equal(45, LayoutMath.ScaleDipToPhysicalPx(36, 120));
+        Assert.Equal(54, LayoutMath.ScaleDipToPhysicalPx(36, 144));
+    }
+
+    [Fact]
+    public void MapStageToWindowClient_AccountsForTitlebarAndBorders_ReturnsNullOnTitlebar()
+    {
+        // WGC captures 640x520 outer frame at screen (100,100)-(740,620);
+        // client area starts 8px in from left and 40px below top (titlebar), size 624x472.
+        var stage = new PixelSize(640, 520);
+        var captured = new PixelSize(640, 520);
+        var frameScreen = new PixelRect(100, 100, 740, 620);
+        var clientScreen = new PixelRect(108, 140, 732, 612);
+
+        // Clicking on the titlebar (y=15 inside stage) must return null (outside client rect).
+        Assert.Null(CoordinateMapper.MapStageToWindowClient(320, 15, stage, captured, frameScreen, clientScreen, null));
+
+        // Clicking at exact center of client area in frame coordinates: (8 + 312, 40 + 236) = (320, 276).
+        var mapped = CoordinateMapper.MapStageToWindowClient(320, 276, stage, captured, frameScreen, clientScreen, null);
+        Assert.NotNull(mapped);
+        Assert.InRange(Math.Abs(mapped!.Value.X - 312), 0, 1);
+        Assert.InRange(Math.Abs(mapped.Value.Y - 236), 0, 1);
     }
 }

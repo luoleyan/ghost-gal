@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using GhostGal.Core.Geometry;
 using GhostGal.Core.Recovery;
 using Windows.Win32;
@@ -332,13 +334,75 @@ public static class TargetWindowStower
         return new UnbossResult(manuallySurfaced, audioRestored);
     }
 
+    /// <summary>
+    /// Write-ahead journaled manual audio mute toggle (Chrome bar mute button) so detach, exit, or crash recovery
+    /// always restores the target process's original audio mute state.
+    /// </summary>
+    public static bool SetManualAudioMute(
+        int pid,
+        bool muted,
+        string journalPath,
+        IProcessAudioController audio)
+    {
+        RecoveryJournal? journal = null;
+        try
+        {
+            journal = RecoveryJournalStore.TryLoad(journalPath);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            journal = null;
+        }
+
+        if (journal is null)
+        {
+            return audio.TrySetProcessMute(pid, muted);
+        }
+
+        var stages = new Dictionary<MutationKey, MutationStage>(journal.Stages)
+        {
+            [MutationKey.AudioMute] = MutationStage.Intent,
+        };
+        journal = WriteJournal(journalPath, journal, stages);
+
+        bool ok = audio.TrySetProcessMute(pid, muted);
+        if (ok)
+        {
+            stages[MutationKey.AudioMute] = muted == journal.OriginalSnapshot.WasAudioMuted
+                ? MutationStage.Restored
+                : MutationStage.Applied;
+        }
+        else
+        {
+            var verify = audio.TryGetProcessAudioState(pid);
+            bool confirmedOriginal = !verify.SessionFound || (verify.Error is null && verify.IsMuted == journal.OriginalSnapshot.WasAudioMuted);
+            stages[MutationKey.AudioMute] = confirmedOriginal ? MutationStage.DegradedNoEffect : MutationStage.Intent;
+        }
+
+        WriteJournal(journalPath, journal, stages);
+        return ok;
+    }
+
     public static RestoreReport RestoreFromJournal(
         string journalPath,
         IProcessAudioController audio,
         Action<string>? faultHook = null,
         ITaskbarTabController? taskbarController = null)
     {
-        var journal = RecoveryJournalStore.TryLoad(journalPath);
+        RecoveryJournal? journal;
+        try
+        {
+            journal = RecoveryJournalStore.TryLoad(journalPath);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            return new RestoreReport(
+                IdentityVerificationStatus.IdentityUnverifiable,
+                new Dictionary<MutationKey, MutationStage>(),
+                JournalDeleted: false,
+                Summary: $"Corrupt or incomplete recovery journal retained on disk ({ex.GetType().Name}): {ex.Message}");
+        }
+
         if (journal is null)
         {
             return new RestoreReport(
@@ -371,11 +435,16 @@ public static class TargetWindowStower
         var toRestore = RecoveryStateMachine.GetKeysRequiringRestore(journal);
         var diagnostics = new List<string>();
 
+        const int SwShowMaximized = 3;
+
         if (toRestore.Contains(MutationKey.BossKeyVisibility))
         {
             if (snap.WasVisible)
             {
-                PInvoke.ShowWindow(hwnd, snap.WasMinimized ? SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE : SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+                var showCmd = snap.WasMinimized
+                    ? SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE
+                    : (snap.ShowCmd == SwShowMaximized ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+                PInvoke.ShowWindow(hwnd, showCmd);
                 bool liveVis = PInvoke.IsWindowVisible(hwnd);
                 bool liveMin = PInvoke.IsIconic(hwnd);
                 bool ok = liveVis == snap.WasVisible && liveMin == snap.WasMinimized;
@@ -395,14 +464,36 @@ public static class TargetWindowStower
         if (toRestore.Contains(MutationKey.WindowBounds))
         {
             var zOrder = snap.WasTopmost ? new HWND((nint)(-1)) : new HWND((nint)(-2));
-            PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-            var liveRect = TargetWindowInspector.TryGetWindowRect(journal.Identity.Hwnd);
-            bool boundsOk = liveRect is not null
-                && Math.Abs(liveRect.Value.Left - snap.NormalRect.Left) <= 2
-                && Math.Abs(liveRect.Value.Top - snap.NormalRect.Top) <= 2;
+            bool boundsOk;
+            if (snap.WasMinimized)
+            {
+                // Avoid corrupting iconic bounds with SetWindowPos; ensure window stays minimized.
+                if (!PInvoke.IsIconic(hwnd))
+                {
+                    PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE);
+                }
+                boundsOk = PInvoke.IsIconic(hwnd);
+                if (!boundsOk) diagnostics.Add("WindowBounds restore failed to keep originally minimized window iconic");
+            }
+            else if (snap.ShowCmd == SwShowMaximized)
+            {
+                PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
+                var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+                boundsOk = PInvoke.GetWindowPlacement(hwnd, ref placement) && (int)placement.showCmd == SwShowMaximized;
+                if (!boundsOk) diagnostics.Add($"WindowBounds failed to re-maximize window (got showCmd={placement.showCmd})");
+            }
+            else
+            {
+                PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                var liveRect = TargetWindowInspector.TryGetWindowRect(journal.Identity.Hwnd);
+                boundsOk = liveRect is not null
+                    && Math.Abs(liveRect.Value.Left - snap.NormalRect.Left) <= 2
+                    && Math.Abs(liveRect.Value.Top - snap.NormalRect.Top) <= 2;
+                if (!boundsOk) diagnostics.Add($"WindowBounds mismatch (expected {snap.NormalRect}, got {liveRect})");
+            }
 
             stages[MutationKey.WindowBounds] = boundsOk ? MutationStage.Restored : MutationStage.RestoreUncertain;
-            if (!boundsOk) diagnostics.Add($"WindowBounds mismatch (expected {snap.NormalRect}, got {liveRect})");
             journal = WriteJournal(journalPath, journal, stages);
             faultHook?.Invoke("MidRecovery");
         }

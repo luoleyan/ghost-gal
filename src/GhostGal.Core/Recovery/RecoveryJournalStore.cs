@@ -41,7 +41,20 @@ public static class RecoveryJournalStore
         }
 
         string json = File.ReadAllText(journalPath);
-        return JsonSerializer.Deserialize<RecoveryJournal>(json, JsonOptions);
+        var journal = JsonSerializer.Deserialize<RecoveryJournal>(json, JsonOptions);
+        if (journal is null ||
+            journal.Identity is null ||
+            journal.OriginalSnapshot is null ||
+            journal.Stages is null ||
+            journal.Identity.Pid <= 0 ||
+            journal.Identity.Hwnd == 0 ||
+            string.IsNullOrWhiteSpace(journal.Identity.NormalizedExePath))
+        {
+            throw new InvalidDataException(
+                "Recovery journal JSON is missing required schema fields (Identity, OriginalSnapshot, or Stages).");
+        }
+
+        return journal;
     }
 
     public static bool HasJournalFile(string journalPath) => File.Exists(journalPath);
@@ -61,10 +74,10 @@ public static class RecoveryJournalStore
         {
             existing = TryLoad(journalPath);
         }
-        catch (Exception ex) when (ex is JsonException or IOException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
             throw new InvalidOperationException(
-                "An unreadable or corrupt recovery journal exists on disk. Resolve or inspect it before attaching a new target.",
+                "An unreadable, corrupt, or incomplete recovery journal exists on disk. Resolve or inspect it before attaching a new target.",
                 ex);
         }
 

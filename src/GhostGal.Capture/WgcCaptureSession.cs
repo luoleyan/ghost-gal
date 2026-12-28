@@ -29,6 +29,8 @@ public sealed class WgcCaptureSession : IDisposable
 {
     private static readonly Guid IidGraphicsCaptureItem = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
     private static readonly Guid IidID3D11Texture2D = new("6F15AAF2-D208-4E89-9AB4-489535D34F9C");
+    private static readonly object BorderlessAccessCacheLock = new();
+    private static Task<string>? _cachedBorderlessAccessTask;
 
     [ComImport]
     [System.Runtime.InteropServices.Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356")]
@@ -64,7 +66,8 @@ public sealed class WgcCaptureSession : IDisposable
     private SizeInt32 _lastSize;
     private long _targetHwnd;
     private long _generation;
-    private int _callbacksAfterPause;
+    private int _callbacksExecutedAfterPause;
+    private int _callbacksDroppedWhilePaused;
     private int _pauseCompleted;
     private int _targetClosedRaised;
     private Timer? _livenessTimer;
@@ -73,7 +76,21 @@ public sealed class WgcCaptureSession : IDisposable
 
     public event Action? TargetClosed;
 
-    public int CallbacksObservedAfterPause => Volatile.Read(ref _callbacksAfterPause);
+    /// <summary>
+    /// Number of user frame callbacks invoked after Pause() completed (must be 0).
+    /// </summary>
+    public int CallbacksExecutedAfterPause => Volatile.Read(ref _callbacksExecutedAfterPause);
+
+    /// <summary>
+    /// Backward-compatible alias for CallbacksExecutedAfterPause.
+    /// </summary>
+    public int CallbacksObservedAfterPause => Volatile.Read(ref _callbacksExecutedAfterPause);
+
+    /// <summary>
+    /// Diagnostic count of late WinRT FrameArrived callbacks received after Pause() completed and discarded safely before callback invocation.
+    /// </summary>
+    public int CallbacksDroppedWhilePaused => Volatile.Read(ref _callbacksDroppedWhilePaused);
+
     public bool LastPauseTimedOut { get; private set; }
     public WgcBorderlessStatus? LastBorderlessStatus { get; private set; }
 
@@ -82,6 +99,10 @@ public sealed class WgcCaptureSession : IDisposable
         ID3D11Device d3dDevice,
         Action<ID3D11Texture2D, long, SizeInt32> onFrameArrived)
     {
+        // Resolve process-cached borderless consent OFF _stateLock on a background MTA task with a bounded timeout
+        // so the UI STA thread never deadlocks waiting on RequestAccessAsync while holding _stateLock.
+        string accessStatus = ResolveBorderlessAccessStatusOffLock(TimeSpan.FromMilliseconds(1500));
+
         lock (_stateLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -94,7 +115,8 @@ public sealed class WgcCaptureSession : IDisposable
             LastPauseTimedOut = false;
             _callbackBarrier.Resume();
             Volatile.Write(ref _pauseCompleted, 0);
-            Volatile.Write(ref _callbacksAfterPause, 0);
+            Volatile.Write(ref _callbacksExecutedAfterPause, 0);
+            Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
 
@@ -112,7 +134,7 @@ public sealed class WgcCaptureSession : IDisposable
 
             _session = _framePool.CreateCaptureSession(_item);
             TryDisableCursor(_session);
-            LastBorderlessStatus = ProbeAndApplyBorderless(_session);
+            LastBorderlessStatus = ApplyBorderlessPropertyLocked(_session, accessStatus);
 
             _session.StartCapture();
             StartLivenessTimerLocked();
@@ -128,7 +150,8 @@ public sealed class WgcCaptureSession : IDisposable
             _paused = true;
             _generation++;
             _callbackBarrier.MarkPaused();
-            Volatile.Write(ref _callbacksAfterPause, 0);
+            Volatile.Write(ref _callbacksExecutedAfterPause, 0);
+            Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
             DisposeCaptureObjectsLocked();
         }
 
@@ -140,6 +163,8 @@ public sealed class WgcCaptureSession : IDisposable
 
     public async Task<(long? FirstFrameMs, bool TimedOut, WgcBorderlessStatus? Status)> ResumeAsync(TimeSpan timeout)
     {
+        string accessStatus = await ResolveBorderlessAccessStatusAsync(TimeSpan.FromMilliseconds(1500)).ConfigureAwait(false);
+
         Task<long> firstFrameTask;
         WgcBorderlessStatus probe;
         long resumeStartMs;
@@ -157,7 +182,8 @@ public sealed class WgcCaptureSession : IDisposable
             LastPauseTimedOut = false;
             _callbackBarrier.Resume();
             Volatile.Write(ref _pauseCompleted, 0);
-            Volatile.Write(ref _callbacksAfterPause, 0);
+            Volatile.Write(ref _callbacksExecutedAfterPause, 0);
+            Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
             resumeStartMs = _clock.ElapsedMilliseconds;
@@ -178,7 +204,7 @@ public sealed class WgcCaptureSession : IDisposable
 
             _session = _framePool.CreateCaptureSession(_item);
             TryDisableCursor(_session);
-            probe = ProbeAndApplyBorderless(_session);
+            probe = ApplyBorderlessPropertyLocked(_session, accessStatus);
             LastBorderlessStatus = probe;
             _session.StartCapture();
             StartLivenessTimerLocked();
@@ -242,6 +268,10 @@ public sealed class WgcCaptureSession : IDisposable
         {
             if (_disposed || _paused || !ReferenceEquals(sender, _framePool))
             {
+                if (Volatile.Read(ref _pauseCompleted) != 0)
+                {
+                    Interlocked.Increment(ref _callbacksDroppedWhilePaused);
+                }
                 return;
             }
 
@@ -250,18 +280,16 @@ public sealed class WgcCaptureSession : IDisposable
             firstTcs = _firstFrameTcs;
             if (!_callbackBarrier.TryEnter())
             {
+                if (Volatile.Read(ref _pauseCompleted) != 0)
+                {
+                    Interlocked.Increment(ref _callbacksDroppedWhilePaused);
+                }
                 return;
             }
         }
 
         try
         {
-            if (Volatile.Read(ref _pauseCompleted) != 0)
-            {
-                Interlocked.Increment(ref _callbacksAfterPause);
-                return;
-            }
-
             frame = sender.TryGetNextFrame();
             if (frame is null) return;
 
@@ -282,6 +310,10 @@ public sealed class WgcCaptureSession : IDisposable
 
             using var texture = ExtractTexture2D(frame.Surface);
             firstTcs?.TrySetResult(nowMs);
+            if (Volatile.Read(ref _pauseCompleted) != 0)
+            {
+                Interlocked.Increment(ref _callbacksExecutedAfterPause);
+            }
             callback?.Invoke(texture, nowMs, contentSize);
 
             if (needsRecreate)
@@ -306,7 +338,53 @@ public sealed class WgcCaptureSession : IDisposable
         }
     }
 
-    private static WgcBorderlessStatus ProbeAndApplyBorderless(GraphicsCaptureSession session)
+    private static Task<string> GetOrStartBorderlessAccessTask()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) ||
+            !ApiInformation.IsPropertyPresent("Windows.Graphics.Capture.GraphicsCaptureSession", "IsBorderRequired"))
+        {
+            return Task.FromResult("UnavailableOnOsBuild");
+        }
+
+        lock (BorderlessAccessCacheLock)
+        {
+            _cachedBorderlessAccessTask ??= Task.Run(async () =>
+            {
+                if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+                {
+                    return "UnavailableOnOsBuild";
+                }
+
+                try
+                {
+                    var status = await GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless);
+                    return status.ToString();
+                }
+                catch (Exception ex)
+                {
+                    return $"Exception({ex.GetType().Name}: 0x{ex.HResult:X8})";
+                }
+            });
+            return _cachedBorderlessAccessTask;
+        }
+    }
+
+    private static string ResolveBorderlessAccessStatusOffLock(TimeSpan timeout)
+    {
+        var task = GetOrStartBorderlessAccessTask();
+        if (task.IsCompletedSuccessfully) return task.Result;
+        return task.Wait(timeout) ? task.Result : "AccessRequestTimedOut";
+    }
+
+    private static async Task<string> ResolveBorderlessAccessStatusAsync(TimeSpan timeout)
+    {
+        var task = GetOrStartBorderlessAccessTask();
+        if (task.IsCompletedSuccessfully) return task.Result;
+        Task completed = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        return completed == task && task.IsCompletedSuccessfully ? await task.ConfigureAwait(false) : "AccessRequestTimedOut";
+    }
+
+    private static WgcBorderlessStatus ApplyBorderlessPropertyLocked(GraphicsCaptureSession session, string accessStatus)
     {
         bool osSupported = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348);
         bool apiAvailable = osSupported && ApiInformation.IsPropertyPresent(
@@ -318,18 +396,6 @@ public sealed class WgcCaptureSession : IDisposable
             return new WgcBorderlessStatus(
                 false, "UnavailableOnOsBuild", false, null,
                 "IsBorderRequired requires Windows Build 20348 / UniversalApiContract v12.0+.");
-        }
-
-        string accessStatus;
-        try
-        {
-            var status = GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless)
-                .AsTask().GetAwaiter().GetResult();
-            accessStatus = status.ToString();
-        }
-        catch (Exception ex)
-        {
-            accessStatus = $"Exception({ex.GetType().Name}: 0x{ex.HResult:X8})";
         }
 
         bool propSetOk = false;

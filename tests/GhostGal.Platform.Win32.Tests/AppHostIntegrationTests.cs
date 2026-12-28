@@ -160,4 +160,97 @@ public sealed class AppHostIntegrationTests : IDisposable
         if (staException is not null) throw new Exception("STA AppHost test failed", staException);
         await Task.CompletedTask;
     }
+
+    [Fact]
+    public async Task ExitBossHidden_WhenTargetDiedMidBoss_AndManualMuteJournalAndDpiChromeScaling_AllBehaveCorrectly()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-boss-dead.json");
+        using var target1 = TestDummyHandle.Start(_tempDir, "--audio-mode=active-silent", "MuteJournalTarget");
+        using var target2 = TestDummyHandle.Start(_tempDir, null, "DieMidBossTarget");
+
+        Exception? staException = null;
+        var done = new ManualResetEventSlim(false);
+
+        var staThread = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            disp.InvokeAsync(async () =>
+            {
+                try
+                {
+                    using var host = new NativeOverlayWindowHost(x: 180, y: 180, width: 640, height: 420);
+                    var audio = new WasapiProcessAudioController();
+                    using var coordinator = new AppLifecycleCoordinator(journalPath, audio);
+
+                    // 1. Chrome bar physical height must scale with window DPI (e.g. 54px at 144 DPI / 150%).
+                    uint hostDpi = TargetWindowInspector.GetWindowDpi(host.TopHwnd);
+                    int expectedChromePx = GhostGal.Core.Geometry.LayoutMath.ScaleDipToPhysicalPx(36, hostDpi);
+                    Assert.Equal(expectedChromePx, host.ChromeHeightPx);
+
+                    // 2. Manual Chrome mute must be journaled & restored on Detach!
+                    var cand1 = new CandidateWindowInfo(
+                        target1.Hwnd, target1.Process.Id, "GhostGal.TestDummy.exe", "MuteTarget", target1.ClassName,
+                        TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target1.Hwnd), false);
+                    Assert.True(coordinator.Attach(cand1, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+
+                    // Wait briefly for Dummy audio session if audio endpoint exists.
+                    var dlAudio = DateTime.UtcNow.AddSeconds(3);
+                    while (DateTime.UtcNow < dlAudio && !audio.TryGetProcessAudioState(target1.Process.Id).SessionFound)
+                    {
+                        await Task.Delay(80);
+                    }
+
+                    if (audio.TryGetProcessAudioState(target1.Process.Id).SessionFound)
+                    {
+                        coordinator.ToggleTargetMute();
+                        Assert.True(audio.TryGetProcessAudioState(target1.Process.Id).IsMuted);
+                        var j = RecoveryJournalStore.TryLoad(journalPath);
+                        Assert.NotNull(j);
+                        Assert.Equal(MutationStage.Applied, j!.Stages[MutationKey.AudioMute]);
+
+                        var detach1 = coordinator.DetachAndRestore();
+                        Assert.True(detach1.JournalDeleted);
+                        Assert.False(audio.TryGetProcessAudioState(target1.Process.Id).IsMuted);
+                    }
+                    else
+                    {
+                        Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+                    }
+
+                    // 3. Target dies during BossHidden -> ExitBossHiddenAsync MUST NOT throw, must detach cleanly & delete journal!
+                    var cand2 = new CandidateWindowInfo(
+                        target2.Hwnd, target2.Process.Id, "GhostGal.TestDummy.exe", "DieMidBoss", target2.ClassName,
+                        TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target2.Hwnd), false);
+                    Assert.True(coordinator.Attach(cand2, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+                    Assert.True(coordinator.EnterBossHidden());
+
+                    target2.Dispose();
+                    await Task.Delay(150);
+
+                    bool exited = await coordinator.ExitBossHiddenAsync();
+                    Assert.False(exited);
+                    Assert.Equal(OverlayRunState.Detached, coordinator.SessionState.RunState);
+                    Assert.False(File.Exists(journalPath));
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+                finally
+                {
+                    disp.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
+                    done.Set();
+                }
+            });
+
+            System.Windows.Threading.Dispatcher.Run();
+        });
+
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(25)), "STA test thread timed out.");
+        staThread.Join(3000);
+        if (staException is not null) throw new Exception("STA BossDead/Mute/DPI test failed", staException);
+        await Task.CompletedTask;
+    }
 }

@@ -5,7 +5,9 @@ using GhostGal.Core.Overlay;
 using GhostGal.Core.Recovery;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.Security;
 using Windows.Win32.System.Threading;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -28,6 +30,8 @@ public readonly record struct CursorProbeState(
 
 public static class TargetWindowInspector
 {
+    private static readonly Lazy<uint?> SelfIntegrityRid = new(ReadSelfIntegrityRid);
+
     public static IReadOnlyList<CandidateWindowInfo> EnumerateCandidateWindows(long selfHwnd = 0)
     {
         var results = new List<CandidateWindowInfo>();
@@ -62,7 +66,7 @@ public static class TargetWindowInspector
                     return true;
                 }
 
-                var (exists, unreadable, _, exePath) = QueryProcessMetadata((int)pid);
+                var (exists, unreadable, isHigherIntegrity, _, exePath) = QueryProcessDetails((int)pid);
                 if (!exists)
                 {
                     return true;
@@ -80,7 +84,7 @@ public static class TargetWindowInspector
                     ClassName: className,
                     ExePath: exePath ?? string.Empty,
                     WindowDpi: GetWindowDpi(rawHwnd),
-                    IsElevatedOrInaccessible: unreadable));
+                    IsElevatedOrInaccessible: unreadable || isHigherIntegrity));
 
                 return true;
             }, 0);
@@ -162,7 +166,8 @@ public static class TargetWindowInspector
             placement.rcNormalPosition.right,
             placement.rcNormalPosition.bottom);
 
-        if (isVisible && !isMinimized && PInvoke.GetWindowRect(hwnd, out RECT liveRect))
+        const int SwShowMaximized = 3;
+        if (isVisible && !isMinimized && (int)placement.showCmd != SwShowMaximized && PInvoke.GetWindowRect(hwnd, out RECT liveRect))
         {
             rect = new PixelRect(liveRect.left, liveRect.top, liveRect.right, liveRect.bottom);
         }
@@ -223,6 +228,42 @@ public static class TargetWindowInspector
             ? new PixelRect(rc.left, rc.top, rc.right, rc.bottom)
             : null;
 
+    /// <summary>
+    /// Returns both the DWM extended frame bounds (matching WGC window capture bounds) and the client rectangle
+    /// in screen coordinates so stage clicks can accurately account for titlebars and window borders.
+    /// </summary>
+    public static (PixelRect FrameScreenRect, PixelRect ClientScreenRect)? TryGetDwmFrameAndClientScreenRects(long hwndValue)
+    {
+        var hwnd = new HWND((nint)hwndValue);
+        if (!PInvoke.IsWindow(hwnd)) return null;
+
+        RECT frameRect;
+        unsafe
+        {
+            HRESULT hr = PInvoke.DwmGetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
+                &frameRect,
+                (uint)Marshal.SizeOf<RECT>());
+            if (hr.Failed && !PInvoke.GetWindowRect(hwnd, out frameRect))
+            {
+                return null;
+            }
+        }
+
+        if (!PInvoke.GetClientRect(hwnd, out RECT clientLocal)) return null;
+        var clientOrigin = new System.Drawing.Point(0, 0);
+        if (!PInvoke.ClientToScreen(hwnd, ref clientOrigin)) return null;
+
+        int clientW = Math.Max(0, clientLocal.right - clientLocal.left);
+        int clientH = Math.Max(0, clientLocal.bottom - clientLocal.top);
+        if (clientW <= 0 || clientH <= 0) return null;
+
+        var frameScreen = new PixelRect(frameRect.left, frameRect.top, frameRect.right, frameRect.bottom);
+        var clientScreen = new PixelRect(clientOrigin.X, clientOrigin.Y, clientOrigin.X + clientW, clientOrigin.Y + clientH);
+        return (frameScreen, clientScreen);
+    }
+
     public static uint GetWindowDpi(long hwndValue)
     {
         uint dpi = PInvoke.GetDpiForWindow(new HWND((nint)hwndValue));
@@ -241,16 +282,22 @@ public static class TargetWindowInspector
 
     public static (bool ProcessExists, bool Unreadable, DateTimeOffset? StartTimeUtc, string? ExePath) QueryProcessMetadata(int pid)
     {
-        if (pid <= 0) return (false, false, null, null);
+        var (exists, unreadable, _, startUtc, exePath) = QueryProcessDetails(pid);
+        return (exists, unreadable, startUtc, exePath);
+    }
+
+    private static (bool ProcessExists, bool Unreadable, bool IsHigherIntegrity, DateTimeOffset? StartTimeUtc, string? ExePath) QueryProcessDetails(int pid)
+    {
+        if (pid <= 0) return (false, false, false, null, null);
 
         try
         {
             using var proc = Process.GetProcessById(pid);
-            if (proc.HasExited) return (false, false, null, null);
+            if (proc.HasExited) return (false, false, false, null, null);
         }
         catch (ArgumentException)
         {
-            return (false, false, null, null);
+            return (false, false, false, null, null);
         }
         catch
         {
@@ -261,7 +308,7 @@ public static class TargetWindowInspector
         if (hProcess.IsInvalid)
         {
             int err = Marshal.GetLastWin32Error();
-            return err == 87 ? (false, false, null, null) : (true, true, null, null);
+            return err == 87 ? (false, false, false, null, null) : (true, true, true, null, null);
         }
 
         DateTimeOffset? startUtc = null;
@@ -279,12 +326,91 @@ public static class TargetWindowInspector
             exePath = new string(buf[..(int)len]);
         }
 
+        bool isHigherIntegrity = EvaluateHigherIntegrity(hProcess);
+
         if (startUtc is null || string.IsNullOrWhiteSpace(exePath))
         {
-            return (true, true, startUtc, exePath);
+            return (true, true, isHigherIntegrity, startUtc, exePath);
         }
 
-        return (true, false, startUtc, exePath);
+        return (true, false, isHigherIntegrity, startUtc, exePath);
+    }
+
+    private static uint? ReadSelfIntegrityRid()
+    {
+        try
+        {
+            using var selfProc = Process.GetCurrentProcess();
+            var (rid, _) = TryReadIntegrityRid(selfProc.SafeHandle);
+            return rid;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool EvaluateHigherIntegrity(SafeHandle targetProcessHandle)
+    {
+        var (targetRid, accessDenied) = TryReadIntegrityRid(targetProcessHandle);
+        if (accessDenied)
+        {
+            return true;
+        }
+
+        uint? selfRid = SelfIntegrityRid.Value;
+        if (targetRid.HasValue && selfRid.HasValue)
+        {
+            return ProcessIntegrityPolicy.IsHigherIntegrity(targetRid.Value, selfRid.Value);
+        }
+
+        return false;
+    }
+
+    private static (uint? IntegrityRid, bool AccessDenied) TryReadIntegrityRid(SafeHandle processHandle)
+    {
+        if (!PInvoke.OpenProcessToken(processHandle, TOKEN_ACCESS_MASK.TOKEN_QUERY, out var tokenHandle))
+        {
+            int err = Marshal.GetLastWin32Error();
+            return (null, err == 5 /* ERROR_ACCESS_DENIED */);
+        }
+
+        using (tokenHandle)
+        {
+            unsafe
+            {
+                PInvoke.GetTokenInformation(tokenHandle, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, null, 0, out uint needed);
+                if (needed == 0)
+                {
+                    return (null, false);
+                }
+
+                byte[] buffer = new byte[needed];
+                fixed (byte* ptr = buffer)
+                {
+                    if (!PInvoke.GetTokenInformation(tokenHandle, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, ptr, needed, out _))
+                    {
+                        return (null, false);
+                    }
+
+                    var label = (TOKEN_MANDATORY_LABEL*)ptr;
+                    PSID sid = label->Label.Sid;
+                    if (sid.IsNull)
+                    {
+                        return (null, false);
+                    }
+
+                    byte* countPtr = PInvoke.GetSidSubAuthorityCount(sid);
+                    if (countPtr is null || *countPtr == 0)
+                    {
+                        return (null, false);
+                    }
+
+                    uint* ridPtr = PInvoke.GetSidSubAuthority(sid, (uint)(*countPtr - 1));
+                    return ridPtr is not null ? (*ridPtr, false) : (null, false);
+                }
+            }
+        }
     }
 
     internal static string GetWindowTitle(HWND hwnd)

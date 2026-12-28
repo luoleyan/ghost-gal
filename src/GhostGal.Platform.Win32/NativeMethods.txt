@@ -41,8 +41,17 @@ MonitorFromWindow
 GetMonitorInfoW
 WindowFromPoint
 OpenProcess
+OpenProcessToken
+GetTokenInformation
+GetSidSubAuthorityCount
+GetSidSubAuthority
 GetProcessTimes
 QueryFullProcessImageNameW
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+TOKEN_ACCESS_MASK
+TOKEN_INFORMATION_CLASS
+TOKEN_MANDATORY_LABEL
 ITaskbarList
 IMMDeviceEnumerator
 IMMDevice

@@ -55,6 +55,7 @@ public sealed class NativeOverlayWindowHost : IDisposable
 
     public nint TopHwnd { get { unsafe { return (nint)_topHwnd.Value; } } }
     public nint StageHwnd { get { unsafe { return (nint)_stageHwnd.Value; } } }
+    public int ChromeHeightPx => _chromeHeight;
     public PixelSize StageSize => new(Math.Max(1, _totalWidth), Math.Max(1, _totalHeight - _chromeHeight));
     public OverlayChromeControl Chrome { get; }
     public D3D11ProjectionRenderer Renderer { get; }
@@ -91,41 +92,49 @@ public sealed class NativeOverlayWindowHost : IDisposable
                 throw new InvalidOperationException($"CreateWindowEx top-level failed: Win32 err {Marshal.GetLastWin32Error()}");
             }
 
-            TopInstances[(nint)_topHwnd.Value] = this;
-            OverlayHostInterop.SetAlpha((nint)_topHwnd.Value, _currentAlpha);
-
-            // Child 1: WPF HwndSource for 36px dark glass chrome bar.
-            Chrome = new OverlayChromeControl();
-            Chrome.DragRequested += BeginDragMove;
-            var wpfParams = new HwndSourceParameters("GhostGalChrome")
+            try
             {
-                ParentWindow = (nint)_topHwnd.Value,
-                WindowStyle = (int)(WINDOW_STYLE.WS_CHILD | WINDOW_STYLE.WS_VISIBLE),
-                PositionX = 0,
-                PositionY = 0,
-                Width = _totalWidth,
-                Height = _chromeHeight,
-            };
-            _chromeSource = new HwndSource(wpfParams) { RootVisual = Chrome };
+                TopInstances[(nint)_topHwnd.Value] = this;
+                OverlayHostInterop.SetAlpha((nint)_topHwnd.Value, _currentAlpha);
+                _chromeHeight = ComputeScaledChromeHeightPx();
 
-            // Child 2: Win32 stage canvas for D3D11 SwapChain.
-            int stageH = Math.Max(1, _totalHeight - _chromeHeight);
-            _stageHwnd = PInvoke.CreateWindowEx(
-                0,
-                StageClassName,
-                string.Empty,
-                WINDOW_STYLE.WS_CHILD | WINDOW_STYLE.WS_VISIBLE,
-                0, _chromeHeight, _totalWidth, stageH,
-                _topHwnd, default, default, null);
+                // Child 1: WPF HwndSource for DPI-scaled dark glass chrome bar (36 DIP -> physical px).
+                Chrome = new OverlayChromeControl();
+                Chrome.DragRequested += BeginDragMove;
+                var wpfParams = new HwndSourceParameters("GhostGalChrome")
+                {
+                    ParentWindow = (nint)_topHwnd.Value,
+                    WindowStyle = (int)(WINDOW_STYLE.WS_CHILD | WINDOW_STYLE.WS_VISIBLE),
+                    PositionX = 0,
+                    PositionY = 0,
+                    Width = _totalWidth,
+                    Height = _chromeHeight,
+                };
+                _chromeSource = new HwndSource(wpfParams) { RootVisual = Chrome };
 
-            if (_stageHwnd.IsNull)
+                // Child 2: Win32 stage canvas for D3D11 SwapChain.
+                int stageH = Math.Max(1, _totalHeight - _chromeHeight);
+                _stageHwnd = PInvoke.CreateWindowEx(
+                    0,
+                    StageClassName,
+                    string.Empty,
+                    WINDOW_STYLE.WS_CHILD | WINDOW_STYLE.WS_VISIBLE,
+                    0, _chromeHeight, _totalWidth, stageH,
+                    _topHwnd, default, default, null);
+
+                if (_stageHwnd.IsNull)
+                {
+                    throw new InvalidOperationException($"CreateWindowEx stage child failed: Win32 err {Marshal.GetLastWin32Error()}");
+                }
+
+                StageInstances[(nint)_stageHwnd.Value] = this;
+                Renderer = D3D11ProjectionRenderer.Create((nint)_stageHwnd.Value, _totalWidth, stageH, preferredBackend);
+            }
+            catch
             {
                 Dispose();
-                throw new InvalidOperationException($"CreateWindowEx stage child failed: Win32 err {Marshal.GetLastWin32Error()}");
+                throw;
             }
-
-            StageInstances[(nint)_stageHwnd.Value] = this;
-            Renderer = D3D11ProjectionRenderer.Create((nint)_stageHwnd.Value, _totalWidth, stageH, preferredBackend);
         }
     }
 
@@ -140,9 +149,16 @@ public sealed class NativeOverlayWindowHost : IDisposable
     {
         if (_disposed || _topHwnd.IsNull) return false;
         _clickThrough = enabled;
-        _chromeHeight = enabled ? 0 : DefaultChromeHeight;
+        _chromeHeight = ComputeScaledChromeHeightPx();
         RelayoutChildren();
         return OverlayHostInterop.SetClickThrough(TopHwnd, enabled, _currentAlpha);
+    }
+
+    private int ComputeScaledChromeHeightPx()
+    {
+        if (_clickThrough || _topHwnd.IsNull) return 0;
+        uint dpi = TargetWindowInspector.GetWindowDpi(TopHwnd);
+        return LayoutMath.ScaleDipToPhysicalPx(DefaultChromeHeight, dpi);
     }
 
     public void SetVisible(bool visible)
@@ -220,6 +236,7 @@ public sealed class NativeOverlayWindowHost : IDisposable
                             suggested.bottom - suggested.top,
                             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
                     }
+                    host._chromeHeight = host.ComputeScaledChromeHeightPx();
                     host.RelayoutChildren();
                     return (LRESULT)0;
 

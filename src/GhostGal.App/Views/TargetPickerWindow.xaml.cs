@@ -127,12 +127,17 @@ public partial class TargetPickerWindow : Window
             var (ok, err) = _overlayHost.SetExcludeFromCapture(true);
             if (!ok)
             {
-                _overlayHost.Chrome.UpdateWarning($"防录屏 API 返回失败 (Win32 err {err})");
+                _coordinator.SetWarning("wda", $"防录屏 API 返回失败 (Win32 err {err})");
+            }
+            else
+            {
+                _coordinator.ClearWarning("wda");
             }
         }
         else
         {
             _overlayHost.SetExcludeFromCapture(false);
+            _coordinator.ClearWarning("wda");
         }
 
         Hide();
