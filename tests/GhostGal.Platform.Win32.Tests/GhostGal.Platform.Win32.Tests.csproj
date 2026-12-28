@@ -4,9 +4,14 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>GhostGal.Platform.Win32.Tests</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
@@ -21,6 +26,7 @@
     <ProjectReference Include="..\..\src\GhostGal.Core\GhostGal.Core.csproj" />
     <ProjectReference Include="..\..\src\GhostGal.Platform.Win32\GhostGal.Platform.Win32.csproj" />
     <ProjectReference Include="..\..\src\GhostGal.Capture\GhostGal.Capture.csproj" />
+    <ProjectReference Include="..\..\src\GhostGal.App\GhostGal.App.csproj" />
     <ProjectReference Include="..\GhostGal.TestDummy\GhostGal.TestDummy.csproj" />
   </ItemGroup>
 </Project>

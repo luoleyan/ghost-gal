@@ -65,6 +65,7 @@ public sealed class WgcCaptureSession : IDisposable
     private long _targetHwnd;
     private long _generation;
     private int _callbacksAfterPause;
+    private int _pauseCompleted;
     private int _targetClosedRaised;
     private Timer? _livenessTimer;
     private bool _paused;
@@ -92,6 +93,7 @@ public sealed class WgcCaptureSession : IDisposable
             _paused = false;
             LastPauseTimedOut = false;
             _callbackBarrier.Resume();
+            Volatile.Write(ref _pauseCompleted, 0);
             Volatile.Write(ref _callbacksAfterPause, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
@@ -132,6 +134,7 @@ public sealed class WgcCaptureSession : IDisposable
 
         bool drained = _callbackBarrier.WaitUntilIdle(TimeSpan.FromSeconds(5));
         LastPauseTimedOut = !drained;
+        Volatile.Write(ref _pauseCompleted, 1);
         return drained;
     }
 
@@ -153,6 +156,7 @@ public sealed class WgcCaptureSession : IDisposable
             _paused = false;
             LastPauseTimedOut = false;
             _callbackBarrier.Resume();
+            Volatile.Write(ref _pauseCompleted, 0);
             Volatile.Write(ref _callbacksAfterPause, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
@@ -238,7 +242,6 @@ public sealed class WgcCaptureSession : IDisposable
         {
             if (_disposed || _paused || !ReferenceEquals(sender, _framePool))
             {
-                if (_paused) Interlocked.Increment(ref _callbacksAfterPause);
                 return;
             }
 
@@ -247,13 +250,18 @@ public sealed class WgcCaptureSession : IDisposable
             firstTcs = _firstFrameTcs;
             if (!_callbackBarrier.TryEnter())
             {
-                if (_paused) Interlocked.Increment(ref _callbacksAfterPause);
                 return;
             }
         }
 
         try
         {
+            if (Volatile.Read(ref _pauseCompleted) != 0)
+            {
+                Interlocked.Increment(ref _callbacksAfterPause);
+                return;
+            }
+
             frame = sender.TryGetNextFrame();
             if (frame is null) return;
 
