@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\GhostGal.Core\GhostGal.Core.csproj" />
     <ProjectReference Include="..\..\src\GhostGal.Platform.Win32\GhostGal.Platform.Win32.csproj" />
+    <ProjectReference Include="..\..\src\GhostGal.Capture\GhostGal.Capture.csproj" />
     <ProjectReference Include="..\GhostGal.TestDummy\GhostGal.TestDummy.csproj" />
   </ItemGroup>
 </Project>
