@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- 仓库开源治理文档与开发规范：`LICENSE` (GPL-3.0)、`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`、`.gitattributes`、`.editorconfig` 及 `.github/` PR/Issue 模板。
+- 仓库开源治理文档与开发规范：`LICENSE` (GPL-3.0)、中英双语 `README.md` / `README.en.md`（含明暗主题自适应动效 SVG Hero 与 Mermaid 架构图）、`CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`、`.gitattributes`、`.editorconfig` 及 `.github/` PR/Issue 模板。
+- 客户端 Fluent UI 与系统主题升级：`ThemeResolver`/`ThemeAccentMath`/`CandidateSearchFilter` 纯核心逻辑（+11 项单测）、原生 DWM 深浅标题栏/圆角/Windows 11 Mica 材质支持（`SystemThemeInterop`）、卡片化带实时搜索的 `TargetPickerWindow`、毛玻璃悬浮顶栏 `OverlayChromeControl` 与零常驻开销事件驱动微动效（Release 复测 Private Working Set `57.14 MB`、稳态多核 CPU `0.53%`）。
 
 ## [0.1.0-m1] - 2026-12-28
 

@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="GhostGal — Zero-Injection Floating Visual Projection Shell">
+  <defs>
+    <linearGradient id="bgLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="50%" stop-color="#F1F5F9" />
+      <stop offset="100%" stop-color="#EEF2FF" />
+    </linearGradient>
+    <radialGradient id="glowLeftL" cx="22%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18" />
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#F8FAFC" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRightL" cx="78%" cy="68%" r="46%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.18" />
+      <stop offset="55%" stop-color="#3B82F6" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#F8FAFC" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="accentStrokeL" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284C7" stop-opacity="0.15" />
+      <stop offset="45%" stop-color="#0284C7" stop-opacity="0.85" />
+      <stop offset="65%" stop-color="#6366F1" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.15" />
+    </linearGradient>
+    <linearGradient id="glassCardL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#F8FAFC" stop-opacity="0.96" />
+    </linearGradient>
+    <linearGradient id="galStageL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DBEAFE" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#EDE9FE" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#E0F2FE" stop-opacity="0.9" />
+    </linearGradient>
+    <pattern id="gridLight" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.16" stroke-width="1" />
+    </pattern>
+    <clipPath id="outerClipL">
+      <rect x="0" y="0" width="1200" height="340" rx="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#outerClipL)">
+    <rect width="1200" height="340" fill="url(#bgLight)" />
+    <rect width="1200" height="340" fill="url(#gridLight)" />
+
+    <ellipse cx="260" cy="95" rx="340" ry="180" fill="url(#glowLeftL)">
+      <animate attributeName="cx" values="240;295;240" dur="10s" repeatCount="indefinite" />
+      <animate attributeName="opacity" values="0.8;1;0.8" dur="7s" repeatCount="indefinite" />
+    </ellipse>
+    <ellipse cx="930" cy="235" rx="360" ry="190" fill="url(#glowRightL)">
+      <animate attributeName="cx" values="945;890;945" dur="12s" repeatCount="indefinite" />
+      <animate attributeName="opacity" values="0.78;1;0.78" dur="8s" repeatCount="indefinite" />
+    </ellipse>
+
+    <rect x="24" y="1" width="1152" height="2.5" rx="1" fill="url(#accentStrokeL)" opacity="0.7">
+      <animate attributeName="opacity" values="0.4;0.9;0.4" dur="5s" repeatCount="indefinite" />
+    </rect>
+
+    <g transform="translate(64, 66)">
+      <rect x="0" y="0" width="248" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.9" stroke="#0284C7" stroke-opacity="0.3" stroke-width="1" />
+      <circle cx="16" cy="14" r="4" fill="#10B981">
+        <animate attributeName="opacity" values="1;0.35;1" dur="2.6s" repeatCount="indefinite" />
+      </circle>
+      <text x="29" y="18.5" fill="#334155" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="600" letter-spacing="0.4">ZERO-INJECTION · .NET 10 LTS</text>
+
+      <text x="0" y="92" fill="#0F172A" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.2">GhostGal</text>
+      <text x="266" y="88" fill="#0284C7" font-family="Consolas, ui-monospace, monospace" font-size="16" font-weight="700">M1</text>
+
+      <text x="0" y="130" fill="#334155" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="17" font-weight="500">
+        无边框 · 零注入 · 零回读 GPU 悬浮投影外壳
+      </text>
+      <text x="0" y="156" fill="#64748B" font-family="Segoe UI, -apple-system, sans-serif" font-size="14">
+        WGC + Direct3D 11 / DirectComposition · Write-Ahead Crash Recovery
+      </text>
+
+      <g transform="translate(0, 184)">
+        <rect x="0" y="0" width="136" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+        <text x="14" y="19.5" fill="#0284C7" font-family="Consolas, monospace" font-size="12" font-weight="700">57.1 MB</text>
+        <text x="76" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">PWS</text>
+
+        <rect x="148" y="0" width="132" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+        <text x="162" y="19.5" fill="#059669" font-family="Consolas, monospace" font-size="12" font-weight="700">0.53%</text>
+        <text x="210" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">CPU</text>
+
+        <rect x="292" y="0" width="144" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+        <text x="306" y="19.5" fill="#7C3AED" font-family="Consolas, monospace" font-size="12" font-weight="700">0</text>
+        <text x="322" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">GPU Readbacks</text>
+      </g>
+    </g>
+
+    <g transform="translate(690, 46)">
+      <rect x="0" y="24" width="380" height="224" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" opacity="0.92" />
+      <rect x="16" y="42" width="108" height="8" rx="4" fill="#E2E8F0" />
+      <rect x="16" y="64" width="240" height="7" rx="3.5" fill="#E2E8F0" />
+      <rect x="16" y="82" width="196" height="7" rx="3.5" fill="#E2E8F0" opacity="0.8" />
+      <rect x="16" y="100" width="270" height="7" rx="3.5" fill="#E2E8F0" opacity="0.65" />
+      <rect x="16" y="130" width="150" height="92" rx="10" fill="#F8FAFC" stroke="#E2E8F0" />
+
+      <g transform="translate(76, 8)">
+        <animate attributeName="opacity" values="0.98;0.98;0.36;0.98;0.98" keyTimes="0;0.42;0.56;0.72;1" dur="7.5s" repeatCount="indefinite" />
+        <rect x="0" y="0" width="372" height="236" rx="14" fill="url(#glassCardL)" stroke="url(#accentStrokeL)" stroke-width="1.5" />
+        <path d="M 14 0 L 358 0 Q 372 0 372 14 L 372 34 L 0 34 L 0 14 Q 0 0 14 0 Z" fill="#F1F5F9" />
+        <line x1="0" y1="34" x2="372" y2="34" stroke="#CBD5E1" />
+        <circle cx="18" cy="17" r="4" fill="#10B981" />
+        <text x="30" y="21" fill="#0F172A" font-family="Consolas, monospace" font-size="11" font-weight="600">GalEngine.exe [ZBottom]</text>
+
+        <rect x="244" y="9" width="36" height="16" rx="5" fill="#E0F2FE" stroke="#0284C7" stroke-opacity="0.4" />
+        <text x="251" y="20" fill="#0369A1" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="9">穿透</text>
+        <rect x="285" y="9" width="36" height="16" rx="5" fill="#FFFFFF" stroke="#CBD5E1" />
+        <text x="292" y="20" fill="#334155" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="9">静音</text>
+        <rect x="326" y="9" width="36" height="16" rx="5" fill="#FFE4E6" stroke="#E11D48" stroke-opacity="0.4" />
+        <text x="333" y="20" fill="#BE123C" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="9">隐身</text>
+
+        <rect x="10" y="44" width="352" height="182" rx="9" fill="url(#galStageL)" stroke="#CBD5E1" />
+        <rect x="24" y="150" width="324" height="62" rx="8" fill="#0F172A" fill-opacity="0.82" stroke="#38BDF8" stroke-opacity="0.4" />
+        <rect x="38" y="162" width="58" height="12" rx="4" fill="#38BDF8" fill-opacity="0.38" />
+        <rect x="38" y="182" width="276" height="7" rx="3.5" fill="#F8FAFC" fill-opacity="0.88" />
+        <rect x="38" y="196" width="208" height="7" rx="3.5" fill="#CBD5E1" fill-opacity="0.75" />
+        <polygon points="330,196 338,196 334,203" fill="#38BDF8">
+          <animate attributeName="opacity" values="1;0.2;1" dur="1.4s" repeatCount="indefinite" />
+        </polygon>
+      </g>
+
+      <g>
+        <animateTransform attributeName="transform" type="translate" values="30,170; 245,118; 245,118; 30,170" keyTimes="0;0.46;0.66;1" dur="7.5s" repeatCount="indefinite" />
+        <path d="M 0 0 L 0 18 L 5 14 L 9 21 L 12 19 L 8 12 L 14 12 Z" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.2" />
+      </g>
+    </g>
+
+    <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="19.25" fill="none" stroke="#CBD5E1" stroke-width="1.5" />
+  </g>
+</svg>

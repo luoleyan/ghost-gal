@@ -1,0 +1,192 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light.svg" />
+  <img alt="GhostGal — Zero-Injection Floating Visual Projection Shell" src="./docs/assets/hero-dark.svg" width="100%" />
+</picture>
+
+<br />
+
+[简体中文](./README.md) · **English**
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
+[![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
+[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
+[![Private Working Set: 57.1 MB](https://img.shields.io/badge/Release%20PWS-57.1%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Steady CPU: 0.53%](https://img.shields.io/badge/Steady%20CPU-0.53%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+
+<p>
+  <a href="#30-second-quick-start">Quick Start</a> ·
+  <a href="#key-features">Features</a> ·
+  <a href="#architecture--recovery-pipeline">Architecture</a> ·
+  <a href="#default-global-hotkeys">Hotkeys</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#security--capability-boundaries">Boundaries</a>
+</p>
+
+</div>
+
+---
+
+`GhostGal` is a Windows 10/11 C# (`.NET 10 LTS`) borderless floating visual projection shell inspired by [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv). Built on **Windows Graphics Capture (WGC)** and a **zero-readback Direct3D 11 / DirectComposition** GPU pipeline, it projects any native windowed Galgame (Steam or local `.exe`) into a low-overhead click-through overlay with background stowing, Boss Key control, per-process WASAPI muting, and write-ahead crash recovery.
+
+> [!IMPORTANT]
+> **Hard Engineering Red Lines**: `src/` contains **zero** DLL injection, DX/Vulkan hooks, `ReadProcessMemory`/`WriteProcessMemory`, low-level input hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`), `SendInput`, or `GWLP_HWNDPARENT`. `src/GhostGal.Capture/` contains **zero** `ResourceUsage.Staging`, `CopyResource`, or GPU→CPU `Map` readbacks.
+
+---
+
+## Key Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🪟 Native Win32 Layered Host + System Theme Sync</h3>
+      Plain Win32 <code>WS_EX_LAYERED</code> top-level host (strictly no <code>CS_OWNDC</code>, no WPF <code>AllowsTransparency</code>) with Windows Dark/Light theme &amp; accent sync, Windows 11 native rounded corners and Mica backdrop, and PerMonitorV2 DPI scaling.
+    </td>
+    <td width="50%" valign="top">
+      <h3>⚡ WGC + D3D11 Zero-Readback GPU Pipeline</h3>
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback. Frames remain exclusively in GPU memory; calibrated Release footprint: <code>57.14 MB</code> Private Working Set and <code>0.53%</code> steady multi-core CPU.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🛡️ Fail-Closed Write-Ahead Crash Recovery</h3>
+      Defaults to <code>ZBottomAndHideTaskbar</code>. Every window, style, taskbar, and audio mutation follows atomic <code>Intent → Applied → Restored</code> journaling with 4-way process identity verification to prevent stale-HWND writes.
+    </td>
+    <td width="50%" valign="top">
+      <h3>👻 Boss Key, Click-Through &amp; FPS Dodge Suppression</h3>
+      Boss Key pauses/drains WGC callbacks before hiding and muting the target via WASAPI. Locked mode enables true OS click-through and 30Hz dodge while suppressing false dodges under hidden cursors or FPS <code>ClipCursor (&lt;=8×8)</code>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🎯 Titlebar-Aware Background Input Forwarding</h3>
+      Tier 1 <code>PerMonitorV2</code> <code>PostMessage</code> click, advance, and wheel forwarding mapped through <code>DWMWA_EXTENDED_FRAME_BOUNDS</code> and live WGC frame dimensions so titlebars and borders never shift clicks.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🔐 UAC Integrity-Level UIPI Detection</h3>
+      <code>TargetWindowInspector</code> queries <code>OpenProcessToken</code> + <code>TokenIntegrityLevel</code> to accurately badge High-IL elevated games before attach and prevent silent UIPI input drops.
+    </td>
+  </tr>
+</table>
+
+---
+
+## 30-Second Quick Start
+
+1. **Launch your Galgame** in **Windowed** or **Borderless Windowed** mode (exclusive fullscreen bypasses Windows DWM composition).
+2. **Launch GhostGal**: Open `GhostGal.App`, search or double-click your game window in the picker (`ZBottomAndHideTaskbar` default, live filter, UIPI status badges).
+3. **Lock Click-Through or Resize**: Drag the glass top bar to position/resize; click **穿透 / Lock** or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> to collapse chrome and enable click-through + 30Hz dodge.
+4. **Boss Key & Safe Restore**: Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> anytime to hide and mute; press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (or use the system tray icon) for immediate full restoration.
+
+---
+
+## Default Global Hotkeys
+
+Registered exclusively via standard Win32 `RegisterHotKey`; conflicts degrade non-fatally and aggregate in the chrome warning badge:
+
+| Action | Default Shortcut | Behavior |
+|---|---|---|
+| **Boss Key (Hide / Restore)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> | Drain WGC → hide overlay → hide/mute target per stow matrix |
+| **Toggle Click-Through** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> | Collapse chrome, pass clicks through, enable 30Hz dodge |
+| **Advance Dialogue** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | Tier 1 `PostMessage` `VK_RETURN` without focus steal |
+| **Backlog Scroll Up** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | Wheel-up message at target client center |
+| **Backlog Scroll Down** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | Wheel-down message at target client center |
+| **Emergency Full Restore** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | Detach and restore target window/audio to `OriginalSnapshot` |
+
+---
+
+## Architecture & Recovery Pipeline
+
+```mermaid
+flowchart LR
+    Game["Native Galgame Window"] -->|"WGC GPU Texture (0 Readback)"| WGC["WgcCaptureSession\n(CallbackPauseBarrier)"]
+    WGC -->|"ID3D11Texture2D"| D3D["D3D11ProjectionRenderer\n(DirectComposition / FlipDiscard)"]
+    D3D --> Stage["Child Win32 Stage HWND"]
+    Chrome["Child WPF HwndSource\n(DPI-Scaled Fluent Chrome)"] --> Host["NativeOverlayWindowHost\n(WS_EX_LAYERED, No CS_OWNDC)"]
+    Stage --> Host
+
+    Coord["AppLifecycleCoordinator"] -->|"Intent → Applied → Restored"| Journal[("active-session.json\nAtomic Journal")]
+    Coord -->|"ZBottom / Taskbar / WASAPI"| Stower["TargetWindowStower"]
+    Coord -->|"PerMonitorV2 PostMessage"| Input["InputForwarder (Tier 1)"]
+    Stower -.->|"4-Way Identity Fail-Closed"| Game
+    Input -.->|"No Focus Steal"| Game
+```
+
+---
+
+## Benchmarks & Honesty Boundaries
+
+| Metric | Measured Release (`GhostGal.App.exe`) | Spec Budget | Status |
+|---|---|---|---|
+| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`57.14 MB`** | `45–75 MB` | Within Budget |
+| **Managed GC Heap** | **`3.76 MB`** | — | Healthy |
+| **Steady Multi-Core CPU%** | **`0.53%`** | `< 2%` | Within Budget |
+| **D3D11 Present Errors / GPU Readbacks** | `0` errors / `0` readbacks (`DirectComposition`) | `0` / `0` | Pass |
+| **Automated Build & Tests** | Debug & Release `0` warnings · Core `40/40` · Win32/UI `19` integration tests | Pass | Pass |
+
+> [!NOTE]
+> **Scope Honesty**: All metrics above were measured against self-owned `GhostGal.TestDummy` (full details in [docs/superpowers/m1/m1-verification-report.md](./docs/superpowers/m1/m1-verification-report.md)). Interactive real-Galgame 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing under Snipping Tool / OBS / meeting share, and multi-monitor cross-DPI checks remain explicitly marked `NotExecuted`.
+
+---
+
+## Prerequisites & Build
+
+- **OS**: Windows 10 Build `19041` (2004)+ / Windows 11 `x64` (WGC borderless API requires Build `20348+`; Mica backdrop requires Windows 11 `22621+` with graceful Win10 fallback).
+- **Runtime / SDK**: `.NET 10 LTS` Desktop Runtime and SDK supporting `net10.0-windows10.0.26100.0`.
+- **GPU**: Direct3D 11 (`FeatureLevel 11.0+`).
+
+```powershell
+dotnet build GhostGal.sln -c Debug
+dotnet build GhostGal.sln -c Release
+dotnet test tests/GhostGal.Core.Tests/GhostGal.Core.Tests.csproj -c Debug
+dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
+dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
+```
+
+---
+
+## Roadmap
+
+| Milestone | Status | Scope |
+|---|---|---|
+| **Phase 0 Spikes** | Completed & Archived (`spikes/`) | WGC stowing, Win32/WPF/D3D11 composition, cross-process crash recovery, WASAPI & multi-DPI input spikes |
+| **M1: Core Visual Projection MVP** | **Merged to `main`** | Target discovery & attach, 3 stow strategies + crash recovery, WGC + D3D11 zero-readback projection, click-through/dodge/topmost/Boss Key/tray, system theme sync & Release calibration |
+| **M2: Crop, Profiles & Ergonomics** | Planned | ROI crop editor, `FullVisual`/`CroppedStrip` toggle, hotkey recorder, corner teleport, multi-monitor switch, per-game profiles, opt-in Tier 2 keyboard fallback |
+| **M3: Text Disguise OCR & Translation** | Planned | 8Hz event-driven ROI diff, CJK WinRT & ONNX OCR, async multi-provider translation + cache, terminal/code/doc disguise skins, Peek Visual |
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>Why is an Administrator game flagged as "UIPI Restricted"?</strong></summary>
+
+Windows UIPI blocks standard-privilege processes from sending `PostMessage` or modifying window styles on elevated High-IL windows. Disable "Run as Administrator" on the game, or run GhostGal with matching privilege when trusted.
+
+</details>
+
+<details>
+<summary><strong>What happens to my stowed game if GhostGal crashes or is killed in Task Manager?</strong></summary>
+
+Every mutation is journaled write-ahead to `%LOCALAPPDATA%\GhostGal\active-session.json`. On next startup, GhostGal blocks new attaches and surfaces a one-click safe recovery banner that verifies the 4-way process identity fingerprint before restoring window bounds, styles, taskbar tab, and audio mute state.
+
+</details>
+
+---
+
+## Security & Capability Boundaries
+
+> [!WARNING]
+> - **`WDA_EXCLUDEFROMCAPTURE`** is a best-effort Windows display affinity API and does not guarantee invisibility against every driver, capture card, or screen-sharing tool; under `KeepInPlace`, Boss Key does not hide the original game window.
+> - **Zero-Injection is an engineering boundary, not an anti-cheat guarantee.** Do not target kernel anti-cheat protected processes.
+> - See [SECURITY.md](./SECURITY.md) for disclosure policy and [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution red lines.
+
+---
+
+## Credits & License
+
+- Inspired by [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv).
+- Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](./LICENSE).
