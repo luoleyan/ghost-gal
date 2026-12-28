@@ -1,8 +1,11 @@
 using System.Runtime.InteropServices;
 using GhostGal.App.Hosting;
 using GhostGal.App.Services;
+using GhostGal.App.Theming;
+using GhostGal.App.Views;
 using GhostGal.Core.Overlay;
 using GhostGal.Core.Recovery;
+using GhostGal.Core.Theming;
 using Xunit;
 
 namespace GhostGal.Platform.Win32.Tests;
@@ -251,6 +254,60 @@ public sealed class AppHostIntegrationTests : IDisposable
         Assert.True(done.Wait(TimeSpan.FromSeconds(25)), "STA test thread timed out.");
         staThread.Join(3000);
         if (staException is not null) throw new Exception("STA BossDead/Mute/DPI test failed", staException);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task TargetPickerWindow_AppliesDarkLightThemesAndMicaBackdropWithoutErrors()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-picker.json");
+        Exception? staException = null;
+        var done = new ManualResetEventSlim(false);
+
+        var staThread = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            disp.InvokeAsync(async () =>
+            {
+                try
+                {
+                    using var host = new NativeOverlayWindowHost(x: 180, y: 180, width: 640, height: 420);
+                    host.SetVisible(false);
+                    using var coordinator = new AppLifecycleCoordinator(journalPath, new WasapiProcessAudioController());
+
+                    var picker = new TargetPickerWindow(coordinator, host);
+                    picker.Show();
+                    await Task.Delay(120);
+
+                    ThemeManager.Instance.SetMode(AppThemeMode.Dark);
+                    await Task.Delay(80);
+                    ThemeManager.Instance.SetMode(AppThemeMode.Light);
+                    await Task.Delay(80);
+                    ThemeManager.Instance.SetMode(AppThemeMode.System);
+                    await Task.Delay(80);
+
+                    picker.RefreshAll();
+                    picker.Close();
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+                finally
+                {
+                    disp.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
+                    done.Set();
+                }
+            });
+
+            System.Windows.Threading.Dispatcher.Run();
+        });
+
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(15)), "STA TargetPickerWindow smoke test timed out.");
+        staThread.Join(3000);
+        if (staException is not null) throw new Exception("TargetPickerWindow UI smoke test failed", staException);
         await Task.CompletedTask;
     }
 }

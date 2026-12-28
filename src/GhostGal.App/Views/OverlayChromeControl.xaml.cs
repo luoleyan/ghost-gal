@@ -1,6 +1,7 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
+using GhostGal.App.Theming;
 
 namespace GhostGal.App.Views;
 
@@ -16,6 +17,12 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
     public OverlayChromeControl()
     {
         InitializeComponent();
+        ApplyTheme();
+    }
+
+    public void ApplyTheme()
+    {
+        ThemeManager.Instance.ApplyToResourceDictionary(Resources, micaBackdropEnabled: false);
     }
 
     public void UpdateTargetLabel(string label) => TxtTarget.Text = label;
@@ -25,18 +32,35 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         if (string.IsNullOrWhiteSpace(warning))
         {
             BadgeWarning.Visibility = Visibility.Collapsed;
+            BadgeWarning.Opacity = 0;
             TxtWarning.Text = string.Empty;
             BadgeWarning.ToolTip = null;
         }
         else
         {
+            bool wasCollapsed = BadgeWarning.Visibility != Visibility.Visible;
             BadgeWarning.Visibility = Visibility.Visible;
             TxtWarning.Text = warning;
             BadgeWarning.ToolTip = warning;
+            if (wasCollapsed)
+            {
+                BadgeWarning.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                });
+            }
+            else
+            {
+                BadgeWarning.Opacity = 1;
+            }
         }
     }
 
-    public void UpdateMuteVisual(bool muted) => BtnMute.Content = muted ? "已静音" : "静音";
+    public void UpdateMuteVisual(bool muted)
+    {
+        BtnMute.Content = muted ? "已静音" : "静音";
+        BtnMute.Style = (Style)FindResource(muted ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
+    }
 
     private void OnDragAreaMouseDown(object sender, MouseButtonEventArgs e)
     {

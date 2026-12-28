@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows;
 using GhostGal.App.Hosting;
 using GhostGal.App.Services;
+using GhostGal.App.Theming;
 using GhostGal.App.Views;
 using GhostGal.Core.Recovery;
 using GhostGal.Platform.Win32;
@@ -41,6 +42,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        ThemeManager.Instance.Initialize();
         _coordinator = new AppLifecycleCoordinator();
         _overlayHost = new NativeOverlayWindowHost();
         _overlayHost.SetVisible(false);
@@ -238,6 +240,7 @@ public partial class App : System.Windows.Application
         _tray?.Dispose();
         _coordinator?.Dispose();
         _overlayHost?.Dispose();
+        ThemeManager.Instance.Dispose();
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();
         Shutdown(0);

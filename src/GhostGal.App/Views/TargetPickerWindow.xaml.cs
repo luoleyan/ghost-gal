@@ -1,30 +1,113 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using GhostGal.App.Hosting;
 using GhostGal.App.Services;
+using GhostGal.App.Theming;
 using GhostGal.Core.Recovery;
+using GhostGal.Core.Theming;
 using GhostGal.Platform.Win32;
+using MediaBrush = System.Windows.Media.Brush;
 
 namespace GhostGal.App.Views;
 
 public sealed record CandidateDisplayRow(
     CandidateWindowInfo Raw,
+    string Monogram,
     string ProcessName,
+    string ProcessMetaLabel,
     string Title,
-    uint WindowDpi,
-    string AccessStatusLabel);
+    string DpiLabel,
+    string AccessStatusLabel,
+    MediaBrush AccessBadgeBackground,
+    MediaBrush AccessBadgeBorder,
+    MediaBrush AccessBadgeForeground);
 
 public partial class TargetPickerWindow : Window
 {
     private readonly AppLifecycleCoordinator _coordinator;
     private readonly NativeOverlayWindowHost _overlayHost;
+    private IReadOnlyList<CandidateWindowInfo> _allCandidates = [];
+    private bool _micaEnabled;
 
     public TargetPickerWindow(AppLifecycleCoordinator coordinator, NativeOverlayWindowHost overlayHost)
     {
         InitializeComponent();
         _coordinator = coordinator;
         _overlayHost = overlayHost;
+
+        ThemeManager.Instance.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
+
+        ApplyThemeVisuals();
         RefreshAll();
+    }
+
+    private void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplyDwmBackdrop();
+        PlayEntranceReveal();
+    }
+
+    private void OnThemeChanged(ResolvedTheme _)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(ApplyThemeVisuals);
+            return;
+        }
+
+        ApplyThemeVisuals();
+        ApplyDwmBackdrop();
+        ApplySearchFilter();
+    }
+
+    private void ApplyThemeVisuals()
+    {
+        ThemeManager.Instance.ApplyToResourceDictionary(Resources, micaBackdropEnabled: _micaEnabled);
+        BtnThemeToggle.Content = ThemeManager.Instance.ModeDisplayLabel;
+    }
+
+    private void ApplyDwmBackdrop()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == nint.Zero) return;
+
+        bool isDark = ThemeManager.Instance.CurrentResolvedTheme == ResolvedTheme.Dark;
+        _micaEnabled = SystemThemeInterop.TryApplyDwmWindowAppearance(
+            hwnd,
+            isDark,
+            enableMicaBackdrop: true,
+            smallRoundedCorners: false);
+
+        ThemeManager.Instance.ApplyToResourceDictionary(Resources, micaBackdropEnabled: _micaEnabled);
+        Background = _micaEnabled
+            ? System.Windows.Media.Brushes.Transparent
+            : (MediaBrush)Resources["WindowBaseBrush"];
+    }
+
+    private void PlayEntranceReveal()
+    {
+        ContentHost.Opacity = 0;
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        ContentHost.BeginAnimation(OpacityProperty, fade);
+        NudgeAmbientGlow(18, -10);
+    }
+
+    private void NudgeAmbientGlow(double offsetX, double offsetY)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(280);
+        GlowPrimaryShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offsetX, dur) { EasingFunction = ease });
+        GlowPrimaryShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(offsetY, dur) { EasingFunction = ease });
+        GlowSecondaryShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-offsetX * 0.8, dur) { EasingFunction = ease });
+        GlowSecondaryShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-offsetY * 0.8, dur) { EasingFunction = ease });
     }
 
     public void RefreshAll()
@@ -37,25 +120,80 @@ public partial class TargetPickerWindow : Window
     private void UpdateJournalBanner()
     {
         bool unresolved = _coordinator.HasUnresolvedJournal();
+        bool wasCollapsed = JournalBanner.Visibility != Visibility.Visible;
         JournalBanner.Visibility = unresolved ? Visibility.Visible : Visibility.Collapsed;
+        if (unresolved && wasCollapsed)
+        {
+            JournalBanner.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
+        }
     }
 
     private void RefreshCandidateList()
     {
-        var candidates = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd);
-        var rows = candidates
+        _allCandidates = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd)
             .OrderBy(c => c.IsElevatedOrInaccessible)
             .ThenBy(c => c.ProcessName, StringComparer.OrdinalIgnoreCase)
-            .Select(c => new CandidateDisplayRow(
-                Raw: c,
-                ProcessName: c.ProcessName,
-                Title: c.Title,
-                WindowDpi: c.WindowDpi,
-                AccessStatusLabel: c.IsElevatedOrInaccessible ? "⚠ 管理员权限 (UIPI 受限)" : "可附着"))
             .ToList();
 
-        ListCandidates.ItemsSource = rows;
-        TxtFooterStatus.Text = $"已发现 {rows.Count} 个可见候选窗口。";
+        ApplySearchFilter();
+    }
+
+    private void ApplySearchFilter()
+    {
+        string query = TxtSearch.Text ?? string.Empty;
+        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
+        BtnClearSearch.Visibility = string.IsNullOrEmpty(query) ? Visibility.Collapsed : Visibility.Visible;
+
+        var successBg = (MediaBrush)Resources["SuccessBgBrush"];
+        var successFg = (MediaBrush)Resources["SuccessFgBrush"];
+        var warnBg = (MediaBrush)Resources["WarningBgBrush"];
+        var warnBorder = (MediaBrush)Resources["WarningBorderBrush"];
+        var warnFg = (MediaBrush)Resources["WarningFgBrush"];
+        var borderSubtle = (MediaBrush)Resources["BorderSubtleBrush"];
+
+        var filtered = _allCandidates
+            .Where(c => CandidateSearchFilter.Matches(c.ProcessName, c.Title, query))
+            .Select(c =>
+            {
+                int scalePct = (int)Math.Round((c.WindowDpi / 96.0) * 100.0);
+                string mono = string.IsNullOrWhiteSpace(c.ProcessName)
+                    ? "G"
+                    : char.ToUpperInvariant(c.ProcessName.Trim()[0]).ToString();
+
+                return new CandidateDisplayRow(
+                    Raw: c,
+                    Monogram: mono,
+                    ProcessName: c.ProcessName,
+                    ProcessMetaLabel: $"{c.ProcessName}  ·  PID {c.Pid}",
+                    Title: c.Title,
+                    DpiLabel: $"{c.WindowDpi} DPI ({scalePct}%)",
+                    AccessStatusLabel: c.IsElevatedOrInaccessible ? "⚠ UIPI 受限" : "● 可附着",
+                    AccessBadgeBackground: c.IsElevatedOrInaccessible ? warnBg : successBg,
+                    AccessBadgeBorder: c.IsElevatedOrInaccessible ? warnBorder : borderSubtle,
+                    AccessBadgeForeground: c.IsElevatedOrInaccessible ? warnFg : successFg);
+            })
+            .ToList();
+
+        long? previousHwnd = (ListCandidates.SelectedItem as CandidateDisplayRow)?.Raw.Hwnd;
+        ListCandidates.ItemsSource = filtered;
+        if (previousHwnd.HasValue)
+        {
+            var match = filtered.FirstOrDefault(r => r.Raw.Hwnd == previousHwnd.Value);
+            if (match is not null) ListCandidates.SelectedItem = match;
+        }
+
+        EmptyStatePanel.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxtMatchCount.Text = string.IsNullOrWhiteSpace(query)
+            ? $"{_allCandidates.Count} 个窗口"
+            : $"{filtered.Count} / {_allCandidates.Count} 个窗口";
+
+        if (ListCandidates.SelectedItem is null)
+        {
+            TxtFooterStatus.Text = $"已扫描到 {_allCandidates.Count} 个可见候选窗口，请选择目标并附着。";
+        }
     }
 
     private void UpdateAttachButtonState()
@@ -78,27 +216,77 @@ public partial class TargetPickerWindow : Window
         if (selected.Raw.IsElevatedOrInaccessible)
         {
             BtnAttach.IsEnabled = false;
-            TxtFooterStatus.Text = $"无法附着 {selected.ProcessName}：目标处于管理员权限 (UIPI)，请取消管理员启动或同步提权。";
+            TxtFooterStatus.Text = $"无法附着 {selected.ProcessName}：目标处于更高权限 (UIPI)，请取消管理员启动或同步提权。";
             return;
         }
 
         BtnAttach.IsEnabled = true;
-        TxtFooterStatus.Text = $"已选中：{selected.ProcessName} (DPI {selected.WindowDpi})";
+        TxtFooterStatus.Text = $"就绪：{selected.ProcessName}（{selected.DpiLabel}）— 双击或点击「附着并投影」开始";
     }
 
     private StowStrategy SelectedStrategy()
     {
-        if (CmbStrategy.SelectedItem is ComboBoxItem item &&
-            Enum.TryParse<StowStrategy>(item.Tag?.ToString(), out var parsed))
-        {
-            return parsed;
-        }
-        return RecoveryDefaults.DefaultStowStrategy;
+        if (OptOffscreen?.IsChecked == true) return StowStrategy.OffscreenAndHideTaskbar;
+        if (OptKeepInPlace?.IsChecked == true) return StowStrategy.KeepInPlace;
+        return StowStrategy.ZBottomAndHideTaskbar;
     }
 
-    private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshAll();
+    private void OnThemeToggleClick(object sender, RoutedEventArgs e)
+    {
+        ThemeManager.Instance.CycleMode();
+    }
 
-    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateAttachButtonState();
+    private void OnRefreshClick(object sender, RoutedEventArgs e)
+    {
+        var spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(320))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        RefreshSpin.BeginAnimation(RotateTransform.AngleProperty, spin);
+        RefreshAll();
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        ApplySearchFilter();
+        UpdateAttachButtonState();
+    }
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        TxtSearch.Clear();
+        TxtSearch.Focus();
+    }
+
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateAttachButtonState();
+        int idx = ListCandidates.SelectedIndex;
+        if (idx >= 0)
+        {
+            NudgeAmbientGlow(12 + ((idx % 4) * 14), -8 + ((idx % 3) * 10));
+        }
+    }
+
+    private void OnStrategyChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        double shiftX = SelectedStrategy() switch
+        {
+            StowStrategy.OffscreenAndHideTaskbar => 36,
+            StowStrategy.KeepInPlace => 64,
+            _ => 8,
+        };
+        NudgeAmbientGlow(shiftX, 12);
+    }
+
+    private void OnCandidateDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (BtnAttach.IsEnabled)
+        {
+            ExecuteAttach();
+        }
+    }
 
     private void OnRecoverJournalClick(object sender, RoutedEventArgs e)
     {
@@ -109,7 +297,9 @@ public partial class TargetPickerWindow : Window
         UpdateAttachButtonState();
     }
 
-    private void OnAttachClick(object sender, RoutedEventArgs e)
+    private void OnAttachClick(object sender, RoutedEventArgs e) => ExecuteAttach();
+
+    private void ExecuteAttach()
     {
         if (ListCandidates.SelectedItem is not CandidateDisplayRow row) return;
 

@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using GhostGal.App.Theming;
 using GhostGal.App.Views;
 using GhostGal.Capture;
 using GhostGal.Core.Geometry;
+using GhostGal.Core.Theming;
 using GhostGal.Platform.Win32;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -96,11 +98,13 @@ public sealed class NativeOverlayWindowHost : IDisposable
             {
                 TopInstances[(nint)_topHwnd.Value] = this;
                 OverlayHostInterop.SetAlpha((nint)_topHwnd.Value, _currentAlpha);
+                ApplyDwmThemeAppearance();
                 _chromeHeight = ComputeScaledChromeHeightPx();
 
                 // Child 1: WPF HwndSource for DPI-scaled dark glass chrome bar (36 DIP -> physical px).
                 Chrome = new OverlayChromeControl();
                 Chrome.DragRequested += BeginDragMove;
+                ThemeManager.Instance.ThemeChanged += OnThemeChanged;
                 var wpfParams = new HwndSourceParameters("GhostGalChrome")
                 {
                     ParentWindow = (nint)_topHwnd.Value,
@@ -365,10 +369,32 @@ public sealed class NativeOverlayWindowHost : IDisposable
         }
     }
 
+    private void OnThemeChanged(ResolvedTheme _)
+    {
+        if (_disposed) return;
+        ApplyDwmThemeAppearance();
+        var disp = Chrome?.Dispatcher;
+        if (disp is not null && !disp.HasShutdownStarted)
+        {
+            disp.BeginInvoke(() =>
+            {
+                if (!_disposed) Chrome?.ApplyTheme();
+            });
+        }
+    }
+
+    private void ApplyDwmThemeAppearance()
+    {
+        if (_disposed || _topHwnd.IsNull) return;
+        bool isDark = ThemeManager.Instance.CurrentResolvedTheme == ResolvedTheme.Dark;
+        SystemThemeInterop.TryApplyDwmWindowAppearance(TopHwnd, isDark, enableMicaBackdrop: false, smallRoundedCorners: true);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
 
         Renderer?.Dispose();
         _chromeSource?.Dispose();
