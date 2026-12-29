@@ -13,8 +13,9 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求)
-[![Private Working Set: 64.6 MB](https://img.shields.io/badge/Release%20PWS-64.6%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
-[![Steady CPU: 0.87%](https://img.shields.io/badge/Steady%20CPU-0.87%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
+[![Private Working Set: 61.2 MB](https://img.shields.io/badge/Release%20PWS-61.2%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
+[![Steady CPU: 1.05%](https://img.shields.io/badge/Steady%20CPU-1.05%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
+[![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-0EA5E9.svg?style=flat-square)](#实测性能与诚实边界)
 
 <p>
   <a href="#30-秒快速上手">30 秒上手</a> ·
@@ -33,7 +34,7 @@
 `GhostGal` 是一款面向 Windows 10/11 的 C# 桌面悬浮投影外壳，灵感参考自 [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv)。通过 **Windows Graphics Capture (WGC)** 与 **Direct3D 11 / DirectComposition** 零回读 GPU 管线，将本机运行的原生 Galgame（Steam 或硬盘版）画面低开销投射到无边框悬浮窗中，兼顾**上班低调推剧情**与**其他无边框游戏途中顺带推进**两种高频场景。
 
 > [!IMPORTANT]
-> **工程红线（Zero-Injection & Zero-Readback）**：`src/` 全程严守零 DLL 注入、零 DirectX/Vulkan Hook、零进程内存读写、零底层键鼠钩子（`WH_KEYBOARD_LL` / `WH_MOUSE_LL`）、零 `SendInput`、零 `GWLP_HWNDPARENT`；`GhostGal.Capture` 严守零 `Staging` 纹理、零 `CopyResource` 与零 GPU→CPU `Map` 回读。
+> **工程红线（Zero-Injection & Layer 1 Zero-Readback）**：`src/` 全程严守零 DLL 注入、零 DirectX/Vulkan Hook、零进程内存读写、零底层键鼠钩子（`WH_KEYBOARD_LL` / `WH_MOUSE_LL`）、零 `SendInput`、零 `GWLP_HWNDPARENT`；Layer 1 渲染器（`D3D11ProjectionRenderer.cs`）严守零 `Staging` 纹理、零 `CopyResource` 与零 GPU→CPU `Map` 回读，仅在用户主动切入 Layer 2 `TextDisguise` 时由独立的 `RoiDiffSampler` 按 8Hz 仅局部回读对话框 ROI。
 
 ---
 
@@ -46,8 +47,18 @@
       无 <code>CS_OWNDC</code>、无 WPF <code>AllowsTransparency</code> 的原生 <code>WS_EX_LAYERED</code> 分层顶层容器，自动跟随 Windows 深浅主题与强调色，支持 Windows 11 原生圆角与 Mica 透光材质，DPI 缩放无缝清晰。
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 零回读 GPU 管线与局部对话裁切</h3>
-      优先使用 <code>DirectComposition</code> 合成（不可用时自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release 实测 Private Working Set <code>64.63 MB</code>、稳态多核 CPU <code>0.87%</code>。
+      <h3>⚡ WGC + D3D11 零回读投影与局部对话裁切</h3>
+      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release Layer 1 实测 Private Working Set <code>61.15 MB</code>、稳态多核 CPU <code>1.05%</code>。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🕵️ 8Hz 差分 OCR、异步翻译与三套办公伪装皮肤</h3>
+      仅在 <code>TextDisguise</code> 启用局部 8Hz ROI 差分与 200ms 去抖；内置 Windows <strong>WinRT OCR</strong>（50 样本 P95 <code>8 ms</code>）与按需懒加载 <strong>ONNX PP-OCR</strong>（切离 60 秒自动卸载）；支持 <code>OriginalOnly</code> / OpenAI 兼容 / DeepL / Ollama 异步翻译（DPAPI 加密密钥 + 7 维缓存）与终端日志 / 代码注释 / 极简阅读三套皮肤。
+    </td>
+    <td width="50%" valign="top">
+      <h3>👀 Peek Visual 闪看选分支 &amp; 老板键全链路联动</h3>
+      在文本伪装态按 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> 瞬间展开完整游戏画面并临时解锁穿透，点击分支后 <code>150ms</code> 自动切回伪装与锁定态；老板键立刻中止 Peek、停止 ROI 采样、取消在途翻译、排空 WGC 并静音隐藏目标。
     </td>
   </tr>
   <tr>
@@ -96,6 +107,8 @@
 | **向下回看 Backlog** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | 向目标窗客户区中心发送下滚轮消息 |
 | **应急全量还原** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | 立刻解绑并按 `OriginalSnapshot` 还原窗口与音量 |
 | **切换局部对话裁切** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | 在 `FullVisual` 与 `CroppedStrip` 间切换（未配置 ROI 自动拉起框选） |
+| **切换文本伪装模式** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | 切换 `TextDisguise`（8Hz ROI 差分 + OCR + 翻译 + 办公伪装皮肤） |
+| **Peek 闪看原画面** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | 伪装态瞬间展开完整画面选分支，点击后 150ms 自动切回伪装与穿透锁 |
 | **四角瞬移 / 切换显示器** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>M</kbd> | 顺时针瞬移到屏幕四角，或在多显示器工作区间等比切换 |
 | **Auto / Skip / 隐界面** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> / <kbd>S</kbd> / <kbd>H</kbd> | 按游戏 Profile 映射的 Tier 1 `PostMessage` 动作键转发 |
 | **透明度微调 (+10% / -10%)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | 实时调节常态透明度并持久化至当前游戏配置档 |
@@ -130,12 +143,14 @@ ghost-gal/
 ├── src/
 │   ├── GhostGal.Core/                  # 纯领域逻辑（net10.0，零 Win32/WPF 依赖）
 │   ├── GhostGal.Platform.Win32/        # 零注入 CsWin32 / Shell COM / WASAPI 平台层
-│   ├── GhostGal.Capture/               # WGC 线程安全捕获与零回读 D3D11 渲染器
-│   └── GhostGal.App/                   # Win32 分层宿主、主题引擎、选窗器、顶栏与托盘
+│   ├── GhostGal.Capture/               # WGC 线程安全捕获、零回读 D3D11 渲染器与隔离的 TextDisguise ROI 采样器
+│   ├── GhostGal.OcrAndTranslate/       # WinRT OCR、按需懒加载 ONNX PP-OCR、多服务商异步翻译管线
+│   └── GhostGal.App/                   # Win32 分层宿主、主题引擎、控制中心、3 套办公伪装皮肤与托盘
 ├── tests/
 │   ├── GhostGal.Core.Tests/            # 纯逻辑与高并发屏障单元测试 (xUnit)
-│   ├── GhostGal.TestDummy/             # 动画 / 静音 WASAPI / 崩溃恢复测试替身
-│   └── GhostGal.Platform.Win32.Tests/  # 跨进程崩溃恢复、WASAPI、WGC 与点击穿透集成测试
+│   ├── GhostGal.OcrAndTranslate.Tests/ # 真实 WinRT 中/日 OCR、ONNX SHA-256 校验与翻译 Provider 测试
+│   ├── GhostGal.TestDummy/             # 动画 / 横排 ADV 对话脚本 / 静音 WASAPI / 崩溃恢复测试替身
+│   └── GhostGal.Platform.Win32.Tests/  # 跨进程崩溃恢复、WASAPI、WGC、点击穿透与 M3 E2E 集成测试
 ├── docs/
 │   ├── assets/                         # 自适应明暗主题 SVG 视觉资源
 │   └── superpowers/                    # 冻结设计规格、实施计划与实测报告
@@ -150,14 +165,15 @@ ghost-gal/
 
 | 指标 | Release 实测 (`GhostGal.App.exe`) | 规格预算 | 状态 |
 |---|---|---|---|
-| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`64.63 MB`** | `45–75 MB` | 达标 |
-| **Managed GC Heap** | **`4.29 MB`** | — | 健康 |
-| **稳态多核 CPU%** | **`0.87%`** | `< 2%` | 达标 |
-| **D3D11 Present 错误 / GPU 回读次数** | `0` 错误 / `0` 次回读 (`DirectComposition`) | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `53/53` · Win32/UI `27/27` | 通过 | 通过 |
+| **Layer 1 Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`61.15 MB`**（懒加载 ONNX 零常驻开销） | `45–75 MB` | 达标 |
+| **Layer 1 Managed GC Heap** | **`4.31 MB`** | — | 健康 |
+| **Layer 1 稳态多核 CPU%** | **`1.05%`** | `< 2%` | 达标 |
+| **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
+| **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
+| **自动化构建与测试** | Debug & Release `0` 警告 · Core `62/62` · OCR/Trans `9/9` · Win32/E2E `33/33` | `104/104` | 通过 |
 
 > [!NOTE]
-> **诚实范围声明**：上述最新 M2 指标基于自建测试替身 `GhostGal.TestDummy` 实测（详见 [M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机非破坏性测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 的对话场景交互点击、连续 10 分钟稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 在 Snipping Tool / OBS / 会议共享中的表现及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
+> **诚实范围声明**：上述最新 M3 指标基于自建测试替身 `GhostGal.TestDummy` 与实机 Windows 11 WinRT OCR 实测（详见 [M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实云端 API 付费调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
 
 ---
 
@@ -190,8 +206,8 @@ dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
 |---|---|---|
 | **Phase 0 Spikes** | 已完成并归档 (`spikes/`) | WGC 收纳、Win32/WPF/D3D11 合成、跨进程崩溃恢复、WASAPI 与多 DPI 验证 |
 | **M1: Core Visual Projection MVP** | **已合入 `main`** | 目标发现与附着、三种收纳与崩溃恢复、WGC + D3D11 零回读投影、穿透/躲避/置顶/老板键/托盘、原生明暗主题与 Release 校准 |
-| **M2: Crop, Profiles & Ergonomics** | **已完成 (`feat/m2-crop-profiles-ergonomics`)** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板（实验性 Tier 2 `SendInput` 继续延后，保持零 `SendInput`） |
-| **M3: Text Disguise OCR & Translation** | 规划中 | 8Hz 事件驱动 ROI 差分、横排中/日 WinRT & ONNX OCR、异步多服务商翻译与多维缓存、终端/代码/文档伪装皮肤、Peek Visual |
+| **M2: Crop, Profiles & Ergonomics** | **已合入 `main`** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板 |
+| **M3: Text Disguise OCR & Translation** | **已完成 (`feat/m3-ocr-translate-disguise`)** | 隔离的 8Hz ROI 差分采样、横排中/日 WinRT & 懒加载 ONNX PP-OCR、DPAPI 加密密钥与 4 后端异步翻译（7 维上下文缓存）、终端/代码/极简文档三套伪装皮肤、Peek Visual 闪看与 150ms 自动切回 |
 
 ---
 

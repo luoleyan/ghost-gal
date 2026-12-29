@@ -4,7 +4,7 @@ namespace GhostGal.Core.Diagnostics;
 
 public static partial class PathSanitizer
 {
-    [GeneratedRegex(@"\\\\[^\\\s/:*?""<>|\r\n]+\\[^\\\s/:*?""<>|\r\n]+(?:\\[^\\\s/:*?""<>|\r\n]*)*", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\\\\[^\\\s/:*?""<>|\r\n]+\\[^\\/:*?""<>|\r\n]+(?:\\[^\\/:*?""<>|\r\n]+)*(?:\.[A-Za-z0-9]{1,8})?", RegexOptions.Compiled)]
     private static partial Regex UncPathRegex();
 
     [GeneratedRegex(@"[A-Za-z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*", RegexOptions.Compiled)]
@@ -30,6 +30,21 @@ public static partial class PathSanitizer
 
         string withoutUnc = UncPathRegex().Replace(text, "<REDACTED_UNC>");
         return WindowsDirRegex().Replace(withoutUnc, @"<REDACTED>\");
+    }
+
+    public static string ScrubSecret(string text, string? secret)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return text;
+        }
+
+        string cleaned = text;
+        if (!string.IsNullOrWhiteSpace(secret) && secret.Length >= 4)
+        {
+            cleaned = cleaned.Replace(secret, "<REDACTED_SECRET>", StringComparison.Ordinal);
+        }
+        return SanitizeText(cleaned);
     }
 }
 

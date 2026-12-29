@@ -6,10 +6,13 @@ using GhostGal.Capture;
 using GhostGal.Core.Diagnostics;
 using GhostGal.Core.Geometry;
 using GhostGal.Core.Hotkeys;
+using GhostGal.Core.Ocr;
 using GhostGal.Core.Overlay;
 using GhostGal.Core.Profiles;
 using GhostGal.Core.Recovery;
 using GhostGal.Core.Theming;
+using GhostGal.Core.Translation;
+using GhostGal.OcrAndTranslate;
 using GhostGal.Platform.Win32;
 
 namespace GhostGal.App.Services;
@@ -22,13 +25,19 @@ public sealed record RoiEditOverlaySnapshot(
     NormalizedRect? PriorCrop,
     bool ExpandedForEdit);
 
+public sealed record OcrTelemetrySnapshot(
+    long StagingReadbackCount,
+    long OcrInvocationCount,
+    IReadOnlyList<long> RecentOcrLatenciesMs,
+    bool OnnxLoadedInMemory);
+
 /// <summary>
-/// Coordinates GhostGal runtime lifecycle across M1 + M2:
+/// Coordinates GhostGal runtime lifecycle across M1 + M2 + M3:
 /// - Startup unresolved-journal guard & resilient profile/settings loading
-/// - Target attach/stow + WGC capture + D3D11 zero-readback projection (with crop & GPU desaturation)
-/// - 30Hz DodgeAnimator + CursorDodgePolicy + TopmostGuard
-/// - Strict Boss Key ordering (Optional BossPauseKey -> Pause WGC -> Hide Overlay -> Hide/Mute Target)
-/// - Per-game profile persistence, view-mode bounds clamping, multi-preset hotkeys & ergonomics actions.
+/// - Target attach/stow + WGC capture + D3D11 zero-readback projection (Layer 1)
+/// - Isolated TextDisguise-only 8Hz ROI diff -> WinRT/ONNX OCR -> Stabilizer -> Async Translation -> StealthTextView (Layer 2)
+/// - Peek Visual flash-and-click toggle with 150ms auto-return & Boss Key abort safety
+/// - Strict Boss Key ordering & OriginalSnapshot crash recovery.
 /// </summary>
 public sealed class AppLifecycleCoordinator : IDisposable
 {
@@ -37,14 +46,28 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private readonly string _journalPath;
     private readonly ProfileStore _profileStore;
     private readonly AppSettingsStore _settingsStore;
+    private readonly ISecretStore _secretStore;
     private readonly IProcessAudioController _audio;
     private readonly ITaskbarTabController _taskbar;
     private readonly GlobalHotkeyService _hotkeys = new();
     private readonly WgcCaptureSession _wgc = new();
+    private readonly RoiDiffSampler _roiSampler = new(sampleIntervalMs: 125, changeThreshold: 0.018, debounceMs: 200);
+    private readonly WinRtOcrEngine _winRtOcr = new();
+    private readonly OnnxModelManager _onnxModelManager;
+    private readonly OnnxOcrEngine _onnxOcr;
+    private readonly IOcrEngine? _ocrEngineOverride;
+    private readonly DialogueStabilizer _stabilizer = new();
+    private readonly DialogueHistoryRing _dialogueHistory = new(200);
+    private readonly TranslationProviderFactory _translationFactory;
+    private readonly TranslationCoordinator _translationCoordinator;
+    private readonly bool _hasTranslationOverride;
+    private readonly PeekVisualController _peekController = new();
     private readonly TopmostGuard _topmostGuard = new();
     private readonly WarningAggregator _warnings = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dispatcher _dispatcher;
+    private readonly object _ocrLock = new();
+    private readonly List<long> _recentOcrLatenciesMs = [];
 
     private DodgeAnimator _dodge = new(normalAlpha: 235, dodgedAlpha: 26, lerpFactor: 0.25);
     private NativeOverlayWindowHost? _host;
@@ -54,9 +77,14 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private AppSettings _currentSettings;
     private IReadOnlyList<HotkeyRegistrationResult> _lastHotkeyResults = [];
     private PreBossState? _preBossState;
+    private bool? _restoreClickThroughAfterBossPeek;
+    private CancellationTokenSource? _ocrCts;
+    private OverlayViewMode? _pendingModeAfterRoiCrop;
+    private long _ocrInvocationCount;
     private long _lifecycleEpoch;
     private long _lastFgHwnd;
     private long _nextTopmostTickMs;
+    private bool _disguiseEventsWired;
     private bool _hotkeysSuspendedForRecording;
     private bool _isMutedUi;
     private bool _disposed;
@@ -66,11 +94,17 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public string JournalPath => _journalPath;
     public ProfileStore ProfileStore => _profileStore;
     public AppSettingsStore SettingsStore => _settingsStore;
+    public ISecretStore SecretStore => _secretStore;
+    public OnnxModelManager OnnxModelManager => _onnxModelManager;
+    public DialogueHistoryRing DialogueHistory => _dialogueHistory;
     public AppSettings CurrentSettings => _currentSettings;
     public GameProfile? ActiveProfile => _activeProfile;
     public CandidateWindowInfo? AttachedTarget => _attachedTarget;
     public NativeOverlayWindowHost? AttachedHost => _host;
     public OverlayViewMode CurrentViewMode => SessionState.CurrentViewMode;
+    public bool IsPeekingVisual => _peekController.IsPeeking;
+    public bool IsRoiSamplerActive => _roiSampler.IsActive;
+    public bool IsOnnxLoaded => _onnxOcr.IsLoaded;
     public IReadOnlyList<HotkeyRegistrationResult> LastHotkeyResults => _lastHotkeyResults;
     public WgcBorderlessStatus? LastBorderlessStatus => _wgc.LastBorderlessStatus;
     public int CallbacksObservedAfterLastPause => _wgc.CallbacksExecutedAfterPause;
@@ -84,13 +118,18 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public event Action<GameProfile?>? ProfileChanged;
     public event Action<AppSettings>? SettingsChanged;
     public event Action<IReadOnlyList<HotkeyRegistrationResult>>? HotkeysChanged;
+    public event Action<DialogueHistoryEntry>? DialogueUpdated;
 
     public AppLifecycleCoordinator(
         string? journalPath = null,
         IProcessAudioController? audio = null,
         ITaskbarTabController? taskbar = null,
         string? profileStorePath = null,
-        string? settingsStorePath = null)
+        string? settingsStorePath = null,
+        ISecretStore? secretStore = null,
+        IOcrEngine? ocrEngineOverride = null,
+        ITranslationBackend? translationBackendOverride = null,
+        string? onnxModelsDir = null)
     {
         string appDataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -105,10 +144,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
         _settingsStore = new AppSettingsStore(string.IsNullOrWhiteSpace(settingsStorePath)
             ? Path.Combine(appDataDir, "settings.json")
             : settingsStorePath);
+        _secretStore = secretStore ?? new DpapiSecretStore(Path.Combine(appDataDir, "secrets.bin"));
 
         _audio = audio ?? new WasapiProcessAudioController();
         _taskbar = taskbar ?? ShellTaskbarTabController.Instance;
         _dispatcher = Dispatcher.CurrentDispatcher;
+
+        _onnxModelManager = new OnnxModelManager(onnxModelsDir);
+        _onnxOcr = new OnnxOcrEngine(_onnxModelManager, TimeSpan.FromSeconds(60));
+        _ocrEngineOverride = ocrEngineOverride;
 
         _currentSettings = _settingsStore.Load(out string? settingsWarn);
         if (!string.IsNullOrWhiteSpace(settingsWarn))
@@ -124,6 +168,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _warnings.Set("profile", profileWarn);
         }
 
+        _translationFactory = new TranslationProviderFactory(_secretStore);
+        _hasTranslationOverride = translationBackendOverride is not null;
+        var initialBackend = translationBackendOverride ?? _translationFactory.Create(_currentSettings.EffectiveTranslationConfig);
+        _translationCoordinator = new TranslationCoordinator(initialBackend, cacheCapacity: 512);
+        _translationCoordinator.Completed += OnTranslationCompleted;
+
         _wgc.TargetClosed += OnCapturedTargetClosed;
     }
 
@@ -131,6 +181,69 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
     public GameProfile? FindProfileForCandidate(CandidateWindowInfo candidate) =>
         _profileStore.FindMatch(candidate.ExePath, candidate.ProcessName);
+
+    public OcrTelemetrySnapshot GetOcrTelemetry()
+    {
+        lock (_ocrLock)
+        {
+            return new OcrTelemetrySnapshot(
+                StagingReadbackCount: _roiSampler.StagingReadbackCount,
+                OcrInvocationCount: Volatile.Read(ref _ocrInvocationCount),
+                RecentOcrLatenciesMs: _recentOcrLatenciesMs.ToArray(),
+                OnnxLoadedInMemory: _onnxOcr.IsLoaded);
+        }
+    }
+
+    public void UnloadOnnxModelsNow()
+    {
+        _onnxOcr.UnloadNow();
+        Log.Add("Info", "ONNX PP-OCR sessions manually unloaded.");
+    }
+
+    public void UpdateTranslationConfig(TranslationProviderConfig config, string? newApiKey = null, bool clearApiKey = false)
+    {
+        var normalized = config.Normalize();
+        string? secretKey = TranslationSecretKeys.KeyForProvider(normalized.Provider);
+        if (secretKey is not null)
+        {
+            if (clearApiKey)
+            {
+                _secretStore.SetSecret(secretKey, null);
+            }
+            else if (!string.IsNullOrEmpty(newApiKey))
+            {
+                _secretStore.SetSecret(secretKey, newApiKey);
+            }
+        }
+
+        _currentSettings = _currentSettings with { TranslationConfig = normalized };
+        try
+        {
+            _settingsStore.Save(_currentSettings);
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"Failed to save translation config: {ex.Message}");
+        }
+
+        if (!_hasTranslationOverride)
+        {
+            _translationCoordinator.UpdateBackend(_translationFactory.Create(normalized));
+        }
+        SettingsChanged?.Invoke(_currentSettings);
+    }
+
+    public void ClearTranslationSecret(TranslationProviderId provider)
+    {
+        string? secretKey = TranslationSecretKeys.KeyForProvider(provider);
+        if (secretKey is null) return;
+        _secretStore.SetSecret(secretKey, null);
+        if (!_hasTranslationOverride && _currentSettings.EffectiveTranslationConfig.Provider == provider)
+        {
+            _translationCoordinator.UpdateBackend(_translationFactory.Create(_currentSettings.EffectiveTranslationConfig));
+        }
+        Log.Add("Info", $"Cleared DPAPI secret for translation provider {provider}.");
+    }
 
     public RestoreReport RecoverFromJournal()
     {
@@ -162,7 +275,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_currentSettings.ActiveHotkeyPreset == HotkeyPresetKind.Custom && _currentSettings.CustomHotkeys.Count > 0)
         {
-            return _currentSettings.CustomHotkeys;
+            return HotkeyPresets.EnsureAllActionsPresent(_currentSettings.CustomHotkeys);
         }
         return HotkeyPresets.GetPreset(_currentSettings.ActiveHotkeyPreset);
     }
@@ -298,7 +411,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 profile = (GameProfile.CreateDefault(profileKey, target.ProcessName) with
                 {
                     StowStrategy = strategy,
-                    // Spec Section 3.2: KeepInPlace defaults to not hiding target on Boss Key (with persistent warning).
                     BossKeyHideTargetWindow = strategy != StowStrategy.KeepInPlace,
                 }).Normalize();
             }
@@ -306,7 +418,23 @@ public sealed class AppLifecycleCoordinator : IDisposable
             var stow = TargetWindowStower.Stow(
                 target.Hwnd, strategy, DefaultOffscreenOrigin, _journalPath, _audio, taskbarController: _taskbar);
 
-            var borderless = _wgc.Start(target.Hwnd, host.Renderer.Device, (tex, _, _) => host.Renderer.RenderTexture(tex));
+            _roiSampler.Disable();
+            _stabilizer.Reset();
+            _dialogueHistory.Clear();
+            _peekController.AbortOnLifecycleInterrupt();
+            _pendingModeAfterRoiCrop = null;
+
+            var borderless = _wgc.Start(target.Hwnd, host.Renderer.Device, (tex, nowMs, _) =>
+            {
+                if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && !_peekController.IsPeeking)
+                {
+                    host.Renderer.ExecuteUnderDeviceLock(ctx => _roiSampler.TrySampleFrame(ctx, tex, nowMs));
+                }
+                else
+                {
+                    host.Renderer.RenderTexture(tex);
+                }
+            });
 
             if (!string.IsNullOrWhiteSpace(stow.Warning)) _warnings.Set("stow", stow.Warning);
             if (!borderless.PropertySetSucceeded) _warnings.Set("borderless", $"去黄框已降级: {borderless.AccessStatus}");
@@ -322,6 +450,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _dodge = new DodgeAnimator(profile.NormalAlpha, profile.DodgedAlpha, lerpFactor: 0.25);
             _dodge.Reset(profile.NormalAlpha);
 
+            host.SetDisplaySurfaceMode(showDisguise: false);
             host.Renderer.SetCropRect(null);
             host.Renderer.SetDesaturation(profile.DesaturationAmount);
             if (profile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFullBounds))
@@ -340,6 +469,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.Chrome.UpdateTargetLabel($"{target.ProcessName} [{strategy}]");
             host.Chrome.UpdateMuteVisual(_isMutedUi);
             host.Chrome.UpdateViewModeVisual(OverlayViewMode.FullVisual);
+            host.Chrome.UpdatePeekVisual(false);
 
             TryPersistActiveProfile();
             PublishWarnings();
@@ -354,6 +484,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
         catch (Exception ex)
         {
+            try { _roiSampler.Disable(); } catch { }
             try { _wgc.Pause(); } catch { }
             try { TargetWindowStower.RestoreFromJournal(_journalPath, _audio, taskbarController: _taskbar); } catch { }
             string err = $"附着失败并已尝试安全回滚: {ex.Message}";
@@ -369,16 +500,25 @@ public sealed class AppLifecycleCoordinator : IDisposable
             return false;
         }
 
-        if (mode == OverlayViewMode.CroppedStrip && !_activeProfile.DialogueRoi.HasValue)
+        if ((mode == OverlayViewMode.CroppedStrip || mode == OverlayViewMode.TextDisguise) && !_activeProfile.DialogueRoi.HasValue)
         {
-            Log.Add("Info", "CroppedStrip requested without DialogueRoi; opening ROI crop editor.");
+            _pendingModeAfterRoiCrop = mode;
+            Log.Add("Info", $"{mode} requested without DialogueRoi; opening ROI crop editor.");
             RoiCropRequested?.Invoke();
             return false;
         }
 
+        _pendingModeAfterRoiCrop = null;
+        var peekExit = _peekController.ExitPeek();
+        if (peekExit.WasPeeking)
+        {
+            _host.Chrome.UpdatePeekVisual(false);
+        }
+
         var outgoing = SessionState.CurrentViewMode;
         var currentBounds = _host.GetWindowBounds();
-        if (currentBounds.HasValue)
+        // Never overwrite ModeBounds[TextDisguise] with expanded FullVisual Peek bounds!
+        if (currentBounds.HasValue && !peekExit.WasPeeking)
         {
             var updatedBounds = new Dictionary<OverlayViewMode, PixelRect>(_activeProfile.ModeBounds)
             {
@@ -387,24 +527,65 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _activeProfile = _activeProfile with { ModeBounds = updatedBounds };
         }
 
-        SessionState.SetViewMode(mode);
-        NormalizedRect? targetCrop = mode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
-        _host.Renderer.SetCropRect(targetCrop);
-
-        if (_activeProfile.ModeBounds.TryGetValue(mode, out var savedIncoming))
+        if (outgoing == OverlayViewMode.TextDisguise && mode != OverlayViewMode.TextDisguise)
         {
-            _host.SetBounds(ClampBoundsToActiveMonitors(savedIncoming));
+            Interlocked.Increment(ref _lifecycleEpoch);
         }
-        else if (mode == OverlayViewMode.CroppedStrip && currentBounds.HasValue)
+
+        SessionState.SetViewMode(mode);
+
+        if (mode == OverlayViewMode.TextDisguise)
         {
-            var workArea = MonitorEnumerator.TryGetMonitorForWindow(_host.TopHwnd)?.WorkArea
-                ?? TargetWindowInspector.TryGetMonitorWorkArea(_host.TopHwnd)
-                ?? currentBounds.Value;
-            var stripRect = LayoutMath.ComputeInitialCroppedStripRect(currentBounds.Value, _host.ChromeHeightPx, workArea);
-            _host.SetBounds(stripRect);
+            _onnxOcr.CancelIdleUnload();
+            _host.Renderer.SetCropRect(null);
+            _host.SetDisplaySurfaceMode(showDisguise: true);
+            EnsureDisguiseEventsWired(_host);
+            _host.DisguiseView.ApplySkin(_activeProfile.ActiveSkin);
+            _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
+            _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
+
+            if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
+            }
+
+            _roiSampler.Enable(
+                _host.Renderer.Device,
+                _activeProfile.DialogueRoi!.Value,
+                _activeProfile.SpeakerRoi,
+                OnStableRoiCaptured);
+        }
+        else
+        {
+            // Leaving TextDisguise: immediately disable staging readbacks and schedule 60s ONNX idle unload!
+            _roiSampler.Disable();
+            CancelInFlightOcr();
+            _translationCoordinator.CancelInFlight();
+            if (outgoing == OverlayViewMode.TextDisguise)
+            {
+                _onnxOcr.ScheduleIdleUnload();
+            }
+
+            _host.SetDisplaySurfaceMode(showDisguise: false);
+            NormalizedRect? targetCrop = mode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
+            _host.Renderer.SetCropRect(targetCrop);
+
+            if (_activeProfile.ModeBounds.TryGetValue(mode, out var savedIncoming))
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(savedIncoming));
+            }
+            else if (mode == OverlayViewMode.CroppedStrip && currentBounds.HasValue)
+            {
+                var workArea = MonitorEnumerator.TryGetMonitorForWindow(_host.TopHwnd)?.WorkArea
+                    ?? TargetWindowInspector.TryGetMonitorWorkArea(_host.TopHwnd)
+                    ?? currentBounds.Value;
+                var stripRect = LayoutMath.ComputeInitialCroppedStripRect(currentBounds.Value, _host.ChromeHeightPx, workArea);
+                _host.SetBounds(stripRect);
+            }
         }
 
         _host.Chrome.UpdateViewModeVisual(mode);
+        _host.Chrome.UpdatePeekVisual(false);
         TryPersistActiveProfile();
         ViewModeChanged?.Invoke(mode);
         ProfileChanged?.Invoke(_activeProfile);
@@ -417,6 +598,92 @@ public sealed class AppLifecycleCoordinator : IDisposable
             ? TrySwitchViewMode(OverlayViewMode.FullVisual)
             : TrySwitchViewMode(OverlayViewMode.CroppedStrip);
 
+    public bool ToggleTextDisguiseViewMode() =>
+        SessionState.CurrentViewMode == OverlayViewMode.TextDisguise
+            ? TrySwitchViewMode(OverlayViewMode.FullVisual)
+            : TrySwitchViewMode(OverlayViewMode.TextDisguise);
+
+    public bool TogglePeekVisual()
+    {
+        if (_attachedTarget is null || _host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return false;
+        }
+
+        if (_peekController.IsPeeking)
+        {
+            ExitPeekToTextDisguise();
+            return true;
+        }
+
+        if (SessionState.CurrentViewMode != OverlayViewMode.TextDisguise)
+        {
+            return false;
+        }
+
+        // Save TextDisguise bounds before expanding to FullVisual for interactive choice/menu clicking.
+        var curDisguiseBounds = _host.GetWindowBounds();
+        if (curDisguiseBounds.HasValue)
+        {
+            SaveCurrentModeBounds(curDisguiseBounds.Value);
+        }
+
+        if (!_peekController.TryEnterPeek(SessionState.ClickThroughEnabled, _activeProfile.PeekAutoReturnOnClick))
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _lifecycleEpoch);
+        CancelInFlightOcr();
+        _roiSampler.Disable();
+        _host.SetDisplaySurfaceMode(showDisguise: false);
+        _host.Renderer.SetCropRect(null);
+
+        if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFull))
+        {
+            _host.SetBounds(ClampBoundsToActiveMonitors(savedFull));
+        }
+        else if (curDisguiseBounds.HasValue)
+        {
+            var cur = curDisguiseBounds.Value;
+            var fallback = new PixelRect(cur.Left, cur.Top, cur.Left + Math.Max(640, cur.Width), cur.Top + Math.Max(420, cur.Height));
+            _host.SetBounds(ClampBoundsToActiveMonitors(fallback));
+        }
+
+        SetClickThrough(false);
+        _host.Chrome.UpdatePeekVisual(true);
+        Log.Add("Info", $"Entered PeekVisual (autoReturn={_activeProfile.PeekAutoReturnOnClick}).");
+        return true;
+    }
+
+    private void ExitPeekToTextDisguise()
+    {
+        if (_host is null || _activeProfile is null) return;
+        var exit = _peekController.ExitPeek();
+        if (!exit.WasPeeking) return;
+
+        if (SessionState.RunState != OverlayRunState.AttachedActive || SessionState.CurrentViewMode != OverlayViewMode.TextDisguise)
+        {
+            return;
+        }
+
+        _host.SetDisplaySurfaceMode(showDisguise: true);
+        if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
+        {
+            _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
+        }
+
+        SetClickThrough(exit.RestoreClickThrough);
+        _host.Chrome.UpdatePeekVisual(false);
+
+        if (_activeProfile.DialogueRoi.HasValue)
+        {
+            _roiSampler.Enable(_host.Renderer.Device, _activeProfile.DialogueRoi.Value, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+            _roiSampler.NotifyAdvanceTriggered();
+        }
+        Log.Add("Info", $"Exited PeekVisual back to TextDisguise (restoredClickThrough={exit.RestoreClickThrough}).");
+    }
+
     public void ApplyDialogueRoi(NormalizedRect? roi, bool switchToCroppedStrip = true)
     {
         if (_activeProfile is null) return;
@@ -425,7 +692,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
         if (!roi.HasValue)
         {
-            if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
+            _pendingModeAfterRoiCrop = null;
+            if (SessionState.CurrentViewMode is OverlayViewMode.CroppedStrip or OverlayViewMode.TextDisguise)
             {
                 TrySwitchViewMode(OverlayViewMode.FullVisual);
             }
@@ -434,13 +702,22 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _host?.Renderer.SetCropRect(null);
             }
         }
-        else if (switchToCroppedStrip && SessionState.CurrentViewMode != OverlayViewMode.CroppedStrip)
+        else if (_pendingModeAfterRoiCrop is { } pendingMode)
+        {
+            _pendingModeAfterRoiCrop = null;
+            TrySwitchViewMode(pendingMode);
+        }
+        else if (switchToCroppedStrip && SessionState.CurrentViewMode == OverlayViewMode.FullVisual)
         {
             TrySwitchViewMode(OverlayViewMode.CroppedStrip);
         }
         else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
         {
             _host?.Renderer.SetCropRect(roi);
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise)
+        {
+            _roiSampler.UpdateRoi(roi.Value, _activeProfile.SpeakerRoi);
         }
 
         ProfileChanged?.Invoke(_activeProfile);
@@ -451,13 +728,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_activeProfile is null) return;
         _activeProfile = (_activeProfile with { SpeakerRoi = roi }).Normalize();
         TryPersistActiveProfile();
+        if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _activeProfile.DialogueRoi.HasValue)
+        {
+            _roiSampler.UpdateRoi(_activeProfile.DialogueRoi.Value, roi);
+        }
         ProfileChanged?.Invoke(_activeProfile);
     }
 
-    /// <summary>
-    /// Prepares the live D3D11 stage for ROI drag selection: verifies Active state, removes active crop
-    /// so the user sees the full scene, and temporarily expands shrunken CroppedStrip overlays to FullVisual bounds.
-    /// </summary>
     public RoiEditOverlaySnapshot? BeginRoiEditOverlayExpansion()
     {
         if (_host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
@@ -469,10 +746,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var priorBounds = _host.GetWindowBounds();
         var priorCrop = priorMode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
 
+        if (priorMode == OverlayViewMode.TextDisguise)
+        {
+            _roiSampler.Disable();
+            _host.SetDisplaySurfaceMode(showDisguise: false);
+        }
         _host.Renderer.SetCropRect(null);
 
         bool expanded = false;
-        if (priorBounds.HasValue && (priorMode == OverlayViewMode.CroppedStrip || priorBounds.Value.Height < 320))
+        if (priorBounds.HasValue && (priorMode != OverlayViewMode.FullVisual || priorBounds.Value.Height < 320))
         {
             PixelRect targetExpanded;
             if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFull) &&
@@ -505,22 +787,39 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
         if (restorePriorBoundsAndCrop)
         {
+            _pendingModeAfterRoiCrop = null;
             if (snapshot.ExpandedForEdit && snapshot.PriorBounds.HasValue)
             {
                 _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
             }
-            _host.Renderer.SetCropRect(snapshot.PriorCrop);
+            if (snapshot.PriorMode == OverlayViewMode.TextDisguise && _activeProfile?.DialogueRoi is { } roi)
+            {
+                _host.SetDisplaySurfaceMode(showDisguise: true);
+                _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+            }
+            else
+            {
+                _host.Renderer.SetCropRect(snapshot.PriorCrop);
+            }
         }
         else if (snapshot.ExpandedForEdit && snapshot.PriorMode == OverlayViewMode.CroppedStrip && snapshot.PriorBounds.HasValue)
         {
-            // Re-edited Dialogue ROI while already in CroppedStrip: restore strip geometry and apply new crop.
             _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+        }
+        else if (snapshot.PriorMode == OverlayViewMode.TextDisguise)
+        {
+            if (snapshot.ExpandedForEdit && snapshot.PriorBounds.HasValue)
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+            }
+            _host.SetDisplaySurfaceMode(showDisguise: true);
+            if (_activeProfile?.DialogueRoi is { } roi)
+            {
+                _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+            }
         }
     }
 
-    /// <summary>
-    /// Live zero-disk-I/O preview for ControlCenter sliders (avoids fsync churn and list rebuilds on every drag tick).
-    /// </summary>
     public void PreviewVisualSettings(byte? normalAlpha = null, byte? dodgedAlpha = null, float? desaturation = null)
     {
         if (normalAlpha.HasValue)
@@ -552,7 +851,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var next = mutate(_activeProfile).Normalize();
         _activeProfile = next;
 
-        // Update DodgeAnimator bounds in-place without resetting interpolated dodge alpha during click-through.
         _dodge.NormalAlpha = next.NormalAlpha;
         _dodge.DodgedAlpha = next.DodgedAlpha;
         if (!SessionState.ClickThroughEnabled)
@@ -562,12 +860,213 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _host?.Renderer.SetDesaturation(next.DesaturationAmount);
+        if (_host is not null && _host.IsShowingDisguise)
+        {
+            _host.DisguiseView.ApplySkin(next.ActiveSkin);
+            _host.DisguiseView.SetTranslationMode(next.TranslationMode);
+        }
+
         ApplyExcludeFromCaptureLocked(next.ExcludeFromCapture);
         UpdateKeepInPlaceWarningLocked();
         PublishWarnings();
 
         TryPersistActiveProfile();
         ProfileChanged?.Invoke(_activeProfile);
+    }
+
+    private void OnStableRoiCaptured(RoiFrameBitmap dialogueBmp, RoiFrameBitmap? speakerBmp)
+    {
+        if (_disposed ||
+            SessionState.CurrentViewMode != OverlayViewMode.TextDisguise ||
+            SessionState.RunState != OverlayRunState.AttachedActive ||
+            _peekController.IsPeeking)
+        {
+            return;
+        }
+
+        var profile = _activeProfile;
+        if (profile is null) return;
+
+        long myEpoch = Volatile.Read(ref _lifecycleEpoch);
+        var cts = new CancellationTokenSource();
+        lock (_ocrLock)
+        {
+            // Only cancel & detach previous CTS; each task owns & disposes its own CTS in finally to avoid cross-thread ObjectDisposedException.
+            try { _ocrCts?.Cancel(); } catch { }
+            _ocrCts = cts;
+        }
+
+        _ = Task.Run(() => RunOcrAndTranslateAsync(dialogueBmp, speakerBmp, profile, myEpoch, cts));
+    }
+
+    private bool IsOcrPipelineStillCurrent(long expectedEpoch, CancellationToken ct) =>
+        !_disposed &&
+        !ct.IsCancellationRequested &&
+        Volatile.Read(ref _lifecycleEpoch) == expectedEpoch &&
+        SessionState.CurrentViewMode == OverlayViewMode.TextDisguise &&
+        SessionState.RunState == OverlayRunState.AttachedActive &&
+        !_peekController.IsPeeking;
+
+    private async Task RunOcrAndTranslateAsync(
+        RoiFrameBitmap dialogueBmp,
+        RoiFrameBitmap? speakerBmp,
+        GameProfile profile,
+        long expectedEpoch,
+        CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
+        try
+        {
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
+            IOcrEngine engine = _ocrEngineOverride
+                ?? (profile.OcrEnginePreference == OcrEnginePreference.OnnxPpOcr ? _onnxOcr : _winRtOcr);
+
+            var dlgRes = await engine.RecognizeAsync(dialogueBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
+            Interlocked.Increment(ref _ocrInvocationCount);
+
+            if (!dlgRes.Succeeded)
+            {
+                string warnMsg = dlgRes.Warning ?? "OCR 识别失败";
+                _ = _dispatcher.BeginInvoke(() =>
+                {
+                    if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+                    SetWarning("ocr", warnMsg);
+                    if (_host is not null && _host.IsShowingDisguise)
+                    {
+                        _host.DisguiseView.SetStatusBanner(warnMsg, isError: true);
+                    }
+                });
+                return;
+            }
+
+            lock (_ocrLock)
+            {
+                _recentOcrLatenciesMs.Add(dlgRes.ElapsedMs);
+                if (_recentOcrLatenciesMs.Count > 100) _recentOcrLatenciesMs.RemoveAt(0);
+            }
+
+            string? speakerText = null;
+            if (speakerBmp is not null)
+            {
+                var spkRes = await engine.RecognizeAsync(speakerBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+                if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+                if (spkRes.Succeeded && !string.IsNullOrWhiteSpace(spkRes.Text))
+                {
+                    speakerText = spkRes.Text;
+                }
+            }
+
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
+            var stabilized = _stabilizer.Process(dlgRes.Text, speakerText, _clock.ElapsedMilliseconds);
+            if (stabilized is null) return;
+
+            var tConfig = _currentSettings.EffectiveTranslationConfig;
+            bool shouldTranslate = profile.TranslationMode != TranslationMode.OriginalOnly &&
+                                   (_hasTranslationOverride || tConfig.Provider != TranslationProviderId.None);
+
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
+            var entry = _dialogueHistory.UpsertLatest(
+                stabilized,
+                translatedText: null,
+                fromCache: false,
+                ocrMs: dlgRes.ElapsedMs,
+                translateMs: 0,
+                errorNote: null);
+
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+                ClearWarning("ocr");
+                if (_host is not null && _host.IsShowingDisguise)
+                {
+                    _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
+                    _host.DisguiseView.SetStatusBanner(
+                        shouldTranslate
+                            ? $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms · 翻译中..."
+                            : $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms");
+                }
+                DialogueUpdated?.Invoke(entry);
+            });
+
+            if (shouldTranslate && IsOcrPipelineStillCurrent(expectedEpoch, ct))
+            {
+                var context = tConfig.UseContext
+                    ? _dialogueHistory.GetRecentSourceContext(tConfig.ContextWindowSize, excludeSequenceId: entry.SequenceId)
+                    : [];
+                _translationCoordinator.Enqueue(new TranslationRequest(
+                    entry.SequenceId,
+                    entry.OriginalText,
+                    entry.Speaker,
+                    context,
+                    tConfig));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"OCR pipeline exception: {ex.Message}");
+        }
+        finally
+        {
+            lock (_ocrLock)
+            {
+                if (ReferenceEquals(_ocrCts, cts))
+                {
+                    _ocrCts = null;
+                }
+            }
+            try { cts.Dispose(); } catch { }
+        }
+    }
+
+    private void OnTranslationCompleted(TranslationOutcome outcome)
+    {
+        if (_disposed) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            var updated = _dialogueHistory.UpdateTranslation(
+                outcome.SequenceId,
+                outcome.TranslatedText,
+                outcome.FromCache,
+                outcome.ElapsedMs,
+                outcome.Succeeded ? null : outcome.ErrorMessage);
+
+            if (_host is not null && _host.IsShowingDisguise)
+            {
+                _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
+                if (outcome.Succeeded)
+                {
+                    string status = outcome.FromCache ? "译文命中缓存 (0ms)" : $"翻译完成 ({outcome.ElapsedMs}ms)";
+                    _host.DisguiseView.SetStatusBanner(status, isError: false);
+                }
+                else
+                {
+                    _host.DisguiseView.SetStatusBanner(outcome.ErrorMessage ?? "翻译失败（已保留原文）", isError: true);
+                }
+            }
+
+            if (updated is not null)
+            {
+                DialogueUpdated?.Invoke(updated);
+            }
+        });
+    }
+
+    private void CancelInFlightOcr()
+    {
+        lock (_ocrLock)
+        {
+            try { _ocrCts?.Cancel(); } catch { }
+            _ocrCts = null;
+        }
     }
 
     public bool TeleportToNextCorner()
@@ -607,7 +1106,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var dst = monitors[(currentIdx + 1) % monitors.Count];
         var moved = LayoutMath.MoveBetweenWorkAreas(bounds.Value, src.WorkArea, dst.WorkArea);
         _host.SetBounds(moved);
-        // Read back actual post-SetWindowPos bounds (accounting for cross-DPI monitor transitions) before persisting.
         var actual = _host.GetWindowBounds() ?? moved;
         SaveCurrentModeBounds(actual);
         Log.Add("Info", $"Moved overlay to monitor #{(currentIdx + 1) % monitors.Count + 1} ({actual.Left},{actual.Top}).");
@@ -624,7 +1122,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
         else
         {
-            _dodge = new DodgeAnimator(next, 26, lerpFactor: 0.25);
+            _dodge.NormalAlpha = next;
             _dodge.Reset(next);
             _host?.SetAlpha(next);
         }
@@ -654,7 +1152,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         var nativeClient = TargetWindowInspector.TryGetTargetNativeClientSize(_attachedTarget.Hwnd);
-        return InputForwarder.ExecuteActionBinding(_attachedTarget.Hwnd, binding, nativeClient);
+        bool ok = InputForwarder.ExecuteActionBinding(_attachedTarget.Hwnd, binding, nativeClient);
+        if (ok && action == GameActionType.Next && SessionState.CurrentViewMode == OverlayViewMode.TextDisguise)
+        {
+            _roiSampler.NotifyAdvanceTriggered();
+        }
+        return ok;
     }
 
     public void RequestOpenControlCenter() => ControlCenterRequested?.Invoke();
@@ -691,7 +1194,16 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_attachedTarget is null || !SessionState.TryEnterBossHidden()) return false;
         Interlocked.Increment(ref _lifecycleEpoch);
 
-        // Optional BossPauseKey: dispatch once BEFORE pausing WGC, muting, and hiding target.
+        // Spec Section 3.2: immediately abort PeekVisual (preserving pre-Peek lock for restore),
+        // stop ROI diff/OCR, cancel in-flight translations, schedule ONNX unload!
+        var peekExit = _peekController.ExitPeek();
+        _restoreClickThroughAfterBossPeek = peekExit.WasPeeking ? peekExit.RestoreClickThrough : null;
+        _host?.Chrome.UpdatePeekVisual(false);
+        _roiSampler.Disable();
+        CancelInFlightOcr();
+        _translationCoordinator.CancelInFlight();
+        _onnxOcr.ScheduleIdleUnload();
+
         if (_activeProfile?.ActionBindings.TryGetValue(GameActionType.BossPauseKey, out var pauseBinding) == true &&
             pauseBinding.Kind != GameActionInputKind.Unbound)
         {
@@ -699,7 +1211,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             InputForwarder.ExecuteActionBinding(_attachedTarget.Hwnd, pauseBinding, nativeClient);
         }
 
-        // Strict ordering: Pause & drain WGC callbacks BEFORE hiding overlay or target window.
         _wgc.Pause();
         _runtimeTimer?.Stop();
         _host?.SetVisible(false);
@@ -716,7 +1227,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _audio);
 
         RunStateChanged?.Invoke(SessionState.RunState);
-        Log.Add("Info", "Entered BossHidden (WGC paused, overlay hidden, target hidden/muted per matrix).");
+        Log.Add("Info", "Entered BossHidden (WGC/OCR paused, translations cancelled, overlay hidden, target hidden/muted per matrix).");
         return true;
     }
 
@@ -734,7 +1245,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             return false;
         }
 
-        // Strict ordering: Restore target (PreBossState) -> Resume WGC -> Show overlay.
         var unboss = TargetWindowStower.ExitBossHidden(
             target.Hwnd,
             SessionState.CurrentStowStrategy,
@@ -771,7 +1281,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             return false;
         }
 
-        // Re-check lifecycle epoch after await so concurrent EnterBossHidden / DetachAndRestore / TargetClosed never resurrects overlay.
         if (_disposed || Volatile.Read(ref _lifecycleEpoch) != myEpoch || SessionState.RunState != OverlayRunState.AttachedActive)
         {
             return false;
@@ -781,6 +1290,22 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             SetWarning("unboss", "老板键恢复后 WGC 首帧超时（目标窗口可能处于不可捕获态）");
         }
+
+        if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _host is not null && _activeProfile?.DialogueRoi is { } roi)
+        {
+            _onnxOcr.CancelIdleUnload();
+            _host.SetDisplaySurfaceMode(showDisguise: true);
+            if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
+            }
+            if (_restoreClickThroughAfterBossPeek is { } restoreCt)
+            {
+                SetClickThrough(restoreCt);
+            }
+            _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+        }
+        _restoreClickThroughAfterBossPeek = null;
 
         _topmostGuard.ResetBackoff();
         _host?.SetVisible(true);
@@ -832,7 +1357,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
         RestoreReport report;
         try
         {
-            if (_host is not null && _activeProfile is not null)
+            var peekExit = _peekController.ExitPeek();
+            _restoreClickThroughAfterBossPeek = null;
+            _pendingModeAfterRoiCrop = null;
+            _roiSampler.Disable();
+            CancelInFlightOcr();
+            _translationCoordinator.CancelInFlight();
+            _onnxOcr.ScheduleIdleUnload();
+
+            if (_host is not null && _activeProfile is not null && !peekExit.WasPeeking)
             {
                 var bounds = _host.GetWindowBounds();
                 if (bounds.HasValue)
@@ -848,6 +1381,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             if (_host is not null)
             {
                 try { UnwireHostEvents(_host); } catch { }
+                try { _host.SetDisplaySurfaceMode(showDisguise: false); } catch { }
                 try { _host.Renderer.SetCropRect(null); } catch { }
                 try { _host.Renderer.SetDesaturation(0f); } catch { }
                 try { _host.SetClickThrough(false); } catch { }
@@ -859,6 +1393,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _preBossState = null;
             _lastHotkeyResults = [];
             _warnings.ClearAll();
+            PublishWarnings(); // M2 minor #6: notify WarningChanged subscribers with null on detach.
             SessionState.MarkDetached();
             try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
             try { ProfileChanged?.Invoke(null); } catch { }
@@ -932,7 +1467,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             return bounds;
         }
 
-        // Pick the monitor with the largest overlap area; if off-screen (0 overlap), pick the primary monitor.
         MonitorWorkAreaInfo? best = null;
         long bestOverlap = -1;
         foreach (var m in monitors)
@@ -979,7 +1513,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_disposed || _host is null || SessionState.RunState != OverlayRunState.AttachedActive) return;
 
-        // 1. 30Hz Cursor Dodge with FPS ClipCursor suppression.
         if (SessionState.ClickThroughEnabled)
         {
             var ovRect = TargetWindowInspector.TryGetWindowRect(_host.TopHwnd);
@@ -996,7 +1529,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             }
         }
 
-        // 2. TopmostGuard foreground detection & periodic backoff heartbeat.
         long nowMs = _clock.ElapsedMilliseconds;
         long fgHwnd = TargetWindowInspector.GetForegroundWindowHandle();
         if (fgHwnd != _lastFgHwnd)
@@ -1082,6 +1614,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
             case HotkeyAction.OpacityDown:
                 StepNormalOpacity(-10);
                 break;
+            case HotkeyAction.ToggleTextDisguise:
+                ToggleTextDisguiseViewMode();
+                break;
+            case HotkeyAction.PeekVisual:
+                TogglePeekVisual();
+                break;
         }
     }
 
@@ -1089,7 +1627,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_attachedTarget is null || _host is null) return null;
 
-        NormalizedRect? activeCrop = SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip
+        NormalizedRect? activeCrop = SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip && !_peekController.IsPeeking
             ? _activeProfile?.DialogueRoi
             : null;
 
@@ -1109,6 +1647,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             : null;
     }
 
+    public void ForwardStageLeftClick(PixelPoint stagePt) => OnStageLeftClicked(stagePt);
+
     private void OnStageLeftClicked(PixelPoint stagePt)
     {
         if (_attachedTarget is null || _host is null || SessionState.RunState != OverlayRunState.AttachedActive) return;
@@ -1117,6 +1657,23 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (mapped is { } targetPt)
         {
             InputForwarder.SendPostMessageClick(_attachedTarget.Hwnd, targetPt);
+        }
+
+        if (_peekController.OnStageClickWhilePeeking(out bool shouldAutoReturn) && shouldAutoReturn)
+        {
+            long epoch = _peekController.PeekEpoch;
+            _ = Task.Delay(150).ContinueWith(_ =>
+            {
+                if (_disposed) return;
+                _dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed || !_peekController.IsCurrentEpoch(epoch) || SessionState.RunState != OverlayRunState.AttachedActive)
+                    {
+                        return;
+                    }
+                    ExitPeekToTextDisguise();
+                });
+            }, TaskScheduler.Default);
         }
     }
 
@@ -1131,11 +1688,30 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
-    private void OnHostBoundsCommitted(PixelRect bounds) => SaveCurrentModeBounds(bounds);
+    private void OnHostBoundsCommitted(PixelRect bounds)
+    {
+        if (!_peekController.IsPeeking)
+        {
+            SaveCurrentModeBounds(bounds);
+        }
+    }
+
     private void OnChromeCropToggled() => ToggleCropStripViewMode();
+    private void OnChromeDisguiseToggled() => ToggleTextDisguiseViewMode();
+    private void OnChromePeekRequested() => TogglePeekVisual();
     private void OnChromeControlCenterRequested() => RequestOpenControlCenter();
     private void OnChromeBossKeyRequested() => EnterBossHidden();
     private void OnChromeDetachRequested() => DetachAndRestore();
+    private void OnDisguiseAdvanceRequested() => ExecuteGameAction(GameActionType.Next);
+
+    private void EnsureDisguiseEventsWired(NativeOverlayWindowHost host)
+    {
+        if (_disguiseEventsWired) return;
+        host.DisguiseView.PeekRequested += OnChromePeekRequested;
+        host.DisguiseView.AdvanceRequested += OnDisguiseAdvanceRequested;
+        host.DisguiseView.ControlCenterRequested += OnChromeControlCenterRequested;
+        _disguiseEventsWired = true;
+    }
 
     private void WireHostEvents(NativeOverlayWindowHost host)
     {
@@ -1144,6 +1720,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.StageMouseWheeled += OnStageMouseWheeled;
         host.BoundsCommitted += OnHostBoundsCommitted;
         host.Chrome.CropToggled += OnChromeCropToggled;
+        host.Chrome.DisguiseToggled += OnChromeDisguiseToggled;
+        host.Chrome.PeekRequested += OnChromePeekRequested;
         host.Chrome.ControlCenterRequested += OnChromeControlCenterRequested;
         host.Chrome.LockToggled += ToggleClickThrough;
         host.Chrome.MuteToggled += ToggleTargetMute;
@@ -1158,11 +1736,20 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.StageMouseWheeled -= OnStageMouseWheeled;
         host.BoundsCommitted -= OnHostBoundsCommitted;
         host.Chrome.CropToggled -= OnChromeCropToggled;
+        host.Chrome.DisguiseToggled -= OnChromeDisguiseToggled;
+        host.Chrome.PeekRequested -= OnChromePeekRequested;
         host.Chrome.ControlCenterRequested -= OnChromeControlCenterRequested;
         host.Chrome.LockToggled -= ToggleClickThrough;
         host.Chrome.MuteToggled -= ToggleTargetMute;
         host.Chrome.BossKeyRequested -= OnChromeBossKeyRequested;
         host.Chrome.DetachRequested -= OnChromeDetachRequested;
+        if (_disguiseEventsWired)
+        {
+            host.DisguiseView.PeekRequested -= OnChromePeekRequested;
+            host.DisguiseView.AdvanceRequested -= OnDisguiseAdvanceRequested;
+            host.DisguiseView.ControlCenterRequested -= OnChromeControlCenterRequested;
+            _disguiseEventsWired = false;
+        }
     }
 
     public void Dispose()
@@ -1170,7 +1757,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_disposed) return;
         _disposed = true;
         _wgc.TargetClosed -= OnCapturedTargetClosed;
+        _translationCoordinator.Completed -= OnTranslationCompleted;
         try { DetachAndRestore(); } catch { }
+        _roiSampler.Dispose();
+        _translationCoordinator.Dispose();
+        _translationFactory.Dispose();
+        _onnxOcr.Dispose();
         _hotkeys.Dispose();
         _wgc.Dispose();
     }

@@ -48,10 +48,13 @@ public sealed class NativeOverlayWindowHost : IDisposable
     private HWND _topHwnd;
     private HWND _stageHwnd;
     private HwndSource? _chromeSource;
+    private HwndSource? _disguiseSource;
+    private StealthTextView? _disguiseView;
     private int _totalWidth;
     private int _totalHeight;
     private int _chromeHeight = DefaultChromeHeight;
     private bool _clickThrough;
+    private bool _showingDisguise;
     private bool _suppressDpiSuggestedResize;
     private byte _currentAlpha = 235;
     private bool _disposed;
@@ -59,9 +62,11 @@ public sealed class NativeOverlayWindowHost : IDisposable
     public nint TopHwnd { get { unsafe { return (nint)_topHwnd.Value; } } }
     public nint StageHwnd { get { unsafe { return (nint)_stageHwnd.Value; } } }
     public int ChromeHeightPx => _chromeHeight;
+    public bool IsShowingDisguise => _showingDisguise;
     public PixelSize StageSize => new(Math.Max(1, _totalWidth), Math.Max(1, _totalHeight - _chromeHeight));
     public OverlayChromeControl Chrome { get; }
     public D3D11ProjectionRenderer Renderer { get; }
+    public StealthTextView DisguiseView => EnsureDisguiseView();
 
     public event Action<int>? HotkeyPressed;
     public event Action<PixelPoint>? StageLeftClicked;
@@ -246,6 +251,41 @@ public sealed class NativeOverlayWindowHost : IDisposable
         BoundsCommitted?.Invoke(finalBounds);
     }
 
+    public void SetDisplaySurfaceMode(bool showDisguise)
+    {
+        if (_disposed || _topHwnd.IsNull) return;
+        if (showDisguise)
+        {
+            EnsureDisguiseView();
+        }
+        _showingDisguise = showDisguise;
+        RelayoutChildren();
+    }
+
+    private StealthTextView EnsureDisguiseView()
+    {
+        if (_disguiseView is not null)
+        {
+            return _disguiseView;
+        }
+
+        _disguiseView = new StealthTextView();
+        int chromeH = Math.Min(_chromeHeight, _totalHeight);
+        int stageH = Math.Max(1, _totalHeight - chromeH);
+        var wpfParams = new HwndSourceParameters("GhostGalDisguise")
+        {
+            ParentWindow = TopHwnd,
+            WindowStyle = (int)WINDOW_STYLE.WS_CHILD,
+            PositionX = 0,
+            PositionY = chromeH,
+            Width = _totalWidth,
+            Height = stageH,
+        };
+        _disguiseSource = new HwndSource(wpfParams) { RootVisual = _disguiseView };
+        PInvoke.ShowWindow(new HWND(_disguiseSource.Handle), _showingDisguise ? SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE : SHOW_WINDOW_CMD.SW_HIDE);
+        return _disguiseView;
+    }
+
     private void RelayoutChildren()
     {
         if (_disposed || _topHwnd.IsNull) return;
@@ -268,10 +308,24 @@ public sealed class NativeOverlayWindowHost : IDisposable
             }
         }
 
+        if (_disguiseSource is not null)
+        {
+            var disguiseHwnd = new HWND(_disguiseSource.Handle);
+            PInvoke.ShowWindow(disguiseHwnd, _showingDisguise ? SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE : SHOW_WINDOW_CMD.SW_HIDE);
+            if (_showingDisguise)
+            {
+                PInvoke.MoveWindow(disguiseHwnd, 0, chromeH, _totalWidth, stageH, true);
+            }
+        }
+
         if (!_stageHwnd.IsNull)
         {
-            PInvoke.MoveWindow(_stageHwnd, 0, chromeH, _totalWidth, stageH, true);
-            Renderer?.Resize(_totalWidth, stageH);
+            PInvoke.ShowWindow(_stageHwnd, _showingDisguise ? SHOW_WINDOW_CMD.SW_HIDE : SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            if (!_showingDisguise)
+            {
+                PInvoke.MoveWindow(_stageHwnd, 0, chromeH, _totalWidth, stageH, true);
+                Renderer?.Resize(_totalWidth, stageH);
+            }
         }
     }
 
@@ -458,7 +512,11 @@ public sealed class NativeOverlayWindowHost : IDisposable
         {
             disp.BeginInvoke(() =>
             {
-                if (!_disposed) Chrome?.ApplyTheme();
+                if (!_disposed)
+                {
+                    Chrome?.ApplyTheme();
+                    _disguiseView?.ApplyTheme();
+                }
             });
         }
     }
@@ -477,6 +535,9 @@ public sealed class NativeOverlayWindowHost : IDisposable
         ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
 
         Renderer?.Dispose();
+        _disguiseSource?.Dispose();
+        _disguiseSource = null;
+        _disguiseView = null;
         _chromeSource?.Dispose();
         _chromeSource = null;
 

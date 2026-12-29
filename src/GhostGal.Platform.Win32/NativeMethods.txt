@@ -44,7 +44,10 @@ GetMonitorInfoW
 EnumDisplayMonitors
 GetDpiForMonitor
 MONITOR_DPI_TYPE
-MONITORINFOEXW
+CryptProtectData
+CryptUnprotectData
+CRYPT_INTEGER_BLOB
+LocalFree
 WindowFromPoint
 OpenProcess
 OpenProcessToken

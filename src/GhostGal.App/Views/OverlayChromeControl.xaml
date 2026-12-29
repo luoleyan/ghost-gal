@@ -23,12 +23,23 @@
         <Button x:Name="BtnCrop"
                 Content="裁切"
                 Style="{StaticResource GhostChromeButtonStyle}"
-                ToolTip="切换完整画面 / 局部对话条裁切 (Ctrl+Alt+C)"
+                ToolTip="切换完整画面 / 局部对话条裁切"
                 Click="OnCropClick" />
+        <Button x:Name="BtnDisguise"
+                Content="伪装"
+                Style="{StaticResource GhostChromeButtonStyle}"
+                ToolTip="切换办公文本伪装模式（OCR + 翻译）"
+                Click="OnDisguiseClick" />
+        <Button x:Name="BtnPeek"
+                Content="闪看"
+                Visibility="Collapsed"
+                Style="{StaticResource GhostChromeButtonStyle}"
+                ToolTip="Peek Visual 一键闪看原画面点选分支"
+                Click="OnPeekClick" />
         <Button x:Name="BtnLock"
                 Content="穿透"
                 Style="{StaticResource GhostChromeButtonStyle}"
-                ToolTip="切换鼠标穿透与躲避锁定 (Ctrl+Alt+L)"
+                ToolTip="切换鼠标穿透与躲避锁定"
                 Click="OnLockClick" />
         <Button x:Name="BtnMute"
                 Content="静音"
@@ -38,12 +49,12 @@
         <Button x:Name="BtnBoss"
                 Content="隐身"
                 Style="{StaticResource GhostChromeDangerButtonStyle}"
-                ToolTip="老板键立即隐身 (Ctrl+Alt+B)"
+                ToolTip="老板键立即隐身"
                 Click="OnBossClick" />
         <Button x:Name="BtnControlCenter"
                 Content="设置"
                 Style="{StaticResource GhostChromeButtonStyle}"
-                ToolTip="打开 GhostGal 控制中心（视图/热键/游戏配置）"
+                ToolTip="打开 GhostGal 控制中心"
                 Click="OnControlCenterClick" />
         <Button x:Name="BtnPicker"
                 Content="选窗"
@@ -54,7 +65,7 @@
                 Content="还原"
                 Style="{StaticResource GhostChromeWarnButtonStyle}"
                 Margin="3,0,0,0"
-                ToolTip="解绑并还原目标窗口 (Ctrl+Alt+Shift+R)"
+                ToolTip="解绑并还原目标窗口"
                 Click="OnDetachClick" />
       </StackPanel>
 

@@ -212,13 +212,8 @@ public static class TargetWindowInspector
 
     public static PixelRect? TryGetMonitorWorkArea(long hwndValue)
     {
-        var hMon = PInvoke.MonitorFromWindow(new HWND((nint)hwndValue), MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
-        if (hMon.IsNull) return null;
-
-        var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-        if (!PInvoke.GetMonitorInfo(hMon, ref mi)) return null;
-
-        return new PixelRect(mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom);
+        var info = MonitorEnumerator.TryGetMonitorForWindow(hwndValue);
+        return info?.WorkArea;
     }
 
     public static bool IsWindowValid(long hwndValue) => PInvoke.IsWindow(new HWND((nint)hwndValue));
