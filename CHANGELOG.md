@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
+- **单文件与自包含 Release 打包支持**：
+  - 将 `CropBlit.hlsl` 改为 `GhostGal.Capture` 内嵌资源（`EmbeddedResource`），确保单文件 `.exe` 在任意空白目录独立双击运行不依赖外部 `Shaders/` 散落文件。
+  - 新增可复现发布脚本 `scripts/publish-release.ps1`，同时产出 **Windows x64 自包含单文件（免安装 .NET 运行时）**、**轻量框架依赖单文件**、便携 `.zip` 与 `SHA256SUMS.txt` 校验清单，并补充程序集版本元数据（`0.3.0`）。
 - **应用品牌图标体系与零常驻开销 Fluent 交互动效 (`feat/brand-icon-fluent-motion`)**：
   - 品牌图标「灵境幻窗」（`docs/assets/ghostgal-icon.svg` & `src/GhostGal.App/Assets/ghostgal.ico`）：含 `16–256px` 8 档超采样多分辨率 `.ico`（16/24px 托盘小尺寸独立高对比度优化），嵌入可执行文件 `<ApplicationIcon>`、窗口标题栏与任务栏；同步更新明暗主题 `docs/assets/hero-dark.svg` / `hero-light.svg`。
   - 状态感知动态系统托盘图标（`AppIconFactory` + `TrayIconService`）：自动在待机（`Standby`）、投影中（`Attached` 翡翠角标）、文本伪装（`Disguise` 青蓝低调态）与老板键隐身（`BossHidden` 极简灰阶态）间零轮询瞬切，释放前清理 `HICON` 零泄漏。

@@ -22,6 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Shaders\CropBlit.hlsl" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Shaders\CropBlit.hlsl" LogicalName="GhostGal.Capture.Shaders.CropBlit.hlsl" />
   </ItemGroup>
 </Project>

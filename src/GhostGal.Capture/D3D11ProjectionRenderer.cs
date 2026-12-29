@@ -93,10 +93,10 @@ public sealed class D3D11ProjectionRenderer : IDisposable
             _swapChain = CreateSwapChain(preferredBackend);
             RecreateRtvLocked();
 
-            string shaderPath = Path.Combine(AppContext.BaseDirectory, "Shaders", "CropBlit.hlsl");
-            string hlsl = File.ReadAllText(shaderPath);
+            const string shaderName = "CropBlit.hlsl";
+            string hlsl = LoadCropBlitShaderSource();
 
-            var vsHr = Compiler.Compile(hlsl, "VSMain", shaderPath, "vs_5_0", out var vsBlob, out var vsErr);
+            var vsHr = Compiler.Compile(hlsl, "VSMain", shaderName, "vs_5_0", out var vsBlob, out var vsErr);
             using (vsErr)
             using (vsBlob)
             {
@@ -107,7 +107,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
                 _vs = _device.CreateVertexShader(vsBlob.AsBytes());
             }
 
-            var psHr = Compiler.Compile(hlsl, "PSMain", shaderPath, "ps_5_0", out var psBlob, out var psErr);
+            var psHr = Compiler.Compile(hlsl, "PSMain", shaderName, "ps_5_0", out var psBlob, out var psErr);
             using (psErr)
             using (psBlob)
             {
@@ -344,5 +344,24 @@ public sealed class D3D11ProjectionRenderer : IDisposable
             _context?.Dispose();
             _device?.Dispose();
         }
+    }
+
+    private static string LoadCropBlitShaderSource()
+    {
+        const string resourceName = "GhostGal.Capture.Shaders.CropBlit.hlsl";
+        using var stream = typeof(D3D11ProjectionRenderer).Assembly.GetManifestResourceStream(resourceName);
+        if (stream is not null)
+        {
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+
+        string fallbackPath = Path.Combine(AppContext.BaseDirectory, "Shaders", "CropBlit.hlsl");
+        if (File.Exists(fallbackPath))
+        {
+            return File.ReadAllText(fallbackPath);
+        }
+
+        throw new FileNotFoundException($"Embedded shader '{resourceName}' was not found.", fallbackPath);
     }
 }
