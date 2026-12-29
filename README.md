@@ -13,8 +13,8 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求)
-[![Private Working Set: 57.1 MB](https://img.shields.io/badge/Release%20PWS-57.1%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
-[![Steady CPU: 0.53%](https://img.shields.io/badge/Steady%20CPU-0.53%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
+[![Private Working Set: 64.6 MB](https://img.shields.io/badge/Release%20PWS-64.6%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
+[![Steady CPU: 0.87%](https://img.shields.io/badge/Steady%20CPU-0.87%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
 
 <p>
   <a href="#30-秒快速上手">30 秒上手</a> ·
@@ -46,8 +46,8 @@
       无 <code>CS_OWNDC</code>、无 WPF <code>AllowsTransparency</code> 的原生 <code>WS_EX_LAYERED</code> 分层顶层容器，自动跟随 Windows 深浅主题与强调色，支持 Windows 11 原生圆角与 Mica 透光材质，DPI 缩放无缝清晰。
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 零回读 GPU 管线</h3>
-      优先使用 <code>DirectComposition</code> 合成（不可用时自动降级 <code>FlipDiscard</code>），帧纹理全程停留 GPU 显存；Release 实测 Private Working Set <code>57.14 MB</code>、稳态多核 CPU <code>0.53%</code>。
+      <h3>⚡ WGC + D3D11 零回读 GPU 管线与局部对话裁切</h3>
+      优先使用 <code>DirectComposition</code> 合成（不可用时自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release 实测 Private Working Set <code>64.63 MB</code>、稳态多核 CPU <code>0.87%</code>。
     </td>
   </tr>
   <tr>
@@ -95,6 +95,12 @@
 | **向上回看 Backlog** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | 向目标窗客户区中心发送上滚轮消息 |
 | **向下回看 Backlog** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | 向目标窗客户区中心发送下滚轮消息 |
 | **应急全量还原** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | 立刻解绑并按 `OriginalSnapshot` 还原窗口与音量 |
+| **切换局部对话裁切** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | 在 `FullVisual` 与 `CroppedStrip` 间切换（未配置 ROI 自动拉起框选） |
+| **四角瞬移 / 切换显示器** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>M</kbd> | 顺时针瞬移到屏幕四角，或在多显示器工作区间等比切换 |
+| **Auto / Skip / 隐界面** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> / <kbd>S</kbd> / <kbd>H</kbd> | 按游戏 Profile 映射的 Tier 1 `PostMessage` 动作键转发 |
+| **透明度微调 (+10% / -10%)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | 实时调节常态透明度并持久化至当前游戏配置档 |
+
+> 可在「控制中心 → 快捷键与预设」中一键切换 **安全默认 / 小键盘 (`Alt+Num`) / F 键 (`Alt+F6~F12`)** 三套预设，或点击单键录键自由定制并实时高亮冲突。
 
 ---
 
@@ -144,14 +150,14 @@ ghost-gal/
 
 | 指标 | Release 实测 (`GhostGal.App.exe`) | 规格预算 | 状态 |
 |---|---|---|---|
-| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`57.14 MB`** | `45–75 MB` | 达标 |
-| **Managed GC Heap** | **`3.76 MB`** | — | 健康 |
-| **稳态多核 CPU%** | **`0.53%`** | `< 2%` | 达标 |
+| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`64.63 MB`** | `45–75 MB` | 达标 |
+| **Managed GC Heap** | **`4.29 MB`** | — | 健康 |
+| **稳态多核 CPU%** | **`0.87%`** | `< 2%` | 达标 |
 | **D3D11 Present 错误 / GPU 回读次数** | `0` 错误 / `0` 次回读 (`DirectComposition`) | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `40/40` · Win32/UI `19` 项集成测试 | 通过 | 通过 |
+| **自动化构建与测试** | Debug & Release `0` 警告 · Core `53/53` · Win32/UI `27/27` | 通过 | 通过 |
 
 > [!NOTE]
-> **诚实范围声明**：上述数据均基于自建测试替身 `GhostGal.TestDummy` 实测（详见 [M1 验证报告](./docs/superpowers/m1/m1-verification-report.md)）。真实商业 Galgame 连续 10 分钟稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 在 Snipping Tool / OBS / 会议共享中的表现及多屏跨 DPI 验证保留为交互验收项（`NotExecuted`）。
+> **诚实范围声明**：上述最新 M2 指标基于自建测试替身 `GhostGal.TestDummy` 实测（详见 [M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机非破坏性测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 的对话场景交互点击、连续 10 分钟稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 在 Snipping Tool / OBS / 会议共享中的表现及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
 
 ---
 
@@ -184,7 +190,7 @@ dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
 |---|---|---|
 | **Phase 0 Spikes** | 已完成并归档 (`spikes/`) | WGC 收纳、Win32/WPF/D3D11 合成、跨进程崩溃恢复、WASAPI 与多 DPI 验证 |
 | **M1: Core Visual Projection MVP** | **已合入 `main`** | 目标发现与附着、三种收纳与崩溃恢复、WGC + D3D11 零回读投影、穿透/躲避/置顶/老板键/托盘、原生明暗主题与 Release 校准 |
-| **M2: Crop, Profiles & Ergonomics** | 规划中 | ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 切换、多预设热键录制、四角瞬移、多屏切换、按游戏 Profile 持久化、实验性 Tier 2 键盘回退（默认关闭） |
+| **M2: Crop, Profiles & Ergonomics** | **已完成 (`feat/m2-crop-profiles-ergonomics`)** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板（实验性 Tier 2 `SendInput` 继续延后，保持零 `SendInput`） |
 | **M3: Text Disguise OCR & Translation** | 规划中 | 8Hz 事件驱动 ROI 差分、横排中/日 WinRT & ONNX OCR、异步多服务商翻译与多维缓存、终端/代码/文档伪装皮肤、Peek Visual |
 
 ---

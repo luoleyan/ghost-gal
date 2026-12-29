@@ -144,4 +144,60 @@ public static class CoordinateMapper
         int py = Math.Clamp((int)Math.Round(clientNormY * outputSize.Height), 0, outputSize.Height - 1);
         return new PixelPoint(px, py);
     }
+
+    /// <summary>
+    /// Converts a user-dragged pixel selection rectangle on a full-frame Aspect-Fit stage
+    /// into a normalized crop ROI [0..1] in the captured source frame.
+    /// Returns null when the selection lies strictly inside letterbox/pillarbox bars or is smaller than minRatio.
+    /// </summary>
+    public static NormalizedRect? MapStageSelectionToNormalizedCrop(
+        PixelRect selectionInStage,
+        PixelSize stageSize,
+        PixelSize capturedFrameSize,
+        double minRatio = 0.02)
+    {
+        if (stageSize.Width <= 0 || stageSize.Height <= 0 ||
+            capturedFrameSize.Width <= 0 || capturedFrameSize.Height <= 0 ||
+            selectionInStage.Width <= 0 || selectionInStage.Height <= 0)
+        {
+            return null;
+        }
+
+        var (scaleX, scaleY, offsetX, offsetY) = ComputeAspectFitNormalized(stageSize, capturedFrameSize, null);
+        if (scaleX <= 0f || scaleY <= 0f)
+        {
+            return null;
+        }
+
+        double selLeft = (double)selectionInStage.Left / stageSize.Width;
+        double selRight = (double)selectionInStage.Right / stageSize.Width;
+        double selTop = (double)selectionInStage.Top / stageSize.Height;
+        double selBottom = (double)selectionInStage.Bottom / stageSize.Height;
+
+        double interLeft = Math.Max(selLeft, offsetX);
+        double interRight = Math.Min(selRight, offsetX + scaleX);
+        double interTop = Math.Max(selTop, offsetY);
+        double interBottom = Math.Min(selBottom, offsetY + scaleY);
+
+        if (interRight <= interLeft || interBottom <= interTop)
+        {
+            return null;
+        }
+
+        double normLeft = Math.Clamp((interLeft - offsetX) / scaleX, 0.0, 1.0);
+        double normRight = Math.Clamp((interRight - offsetX) / scaleX, 0.0, 1.0);
+        double normTop = Math.Clamp((interTop - offsetY) / scaleY, 0.0, 1.0);
+        double normBottom = Math.Clamp((interBottom - offsetY) / scaleY, 0.0, 1.0);
+
+        double normW = normRight - normLeft;
+        double normH = normBottom - normTop;
+        double threshold = Math.Clamp(minRatio, 0.001, 0.5);
+
+        if (normW < threshold || normH < threshold || normLeft >= 1.0 || normTop >= 1.0)
+        {
+            return null;
+        }
+
+        return new NormalizedRect(normLeft, normTop, normW, normH);
+    }
 }

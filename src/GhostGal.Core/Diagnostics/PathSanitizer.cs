@@ -4,7 +4,10 @@ namespace GhostGal.Core.Diagnostics;
 
 public static partial class PathSanitizer
 {
-    [GeneratedRegex(@"[A-Za-z]:\\(?:[^\\/:*?""<>|\r\n]+\\)+", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\\\\[^\\\s/:*?""<>|\r\n]+\\[^\\\s/:*?""<>|\r\n]+(?:\\[^\\\s/:*?""<>|\r\n]*)*", RegexOptions.Compiled)]
+    private static partial Regex UncPathRegex();
+
+    [GeneratedRegex(@"[A-Za-z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*", RegexOptions.Compiled)]
     private static partial Regex WindowsDirRegex();
 
     public static string SanitizeExecutablePath(string? fullPath)
@@ -25,7 +28,8 @@ public static partial class PathSanitizer
             return text;
         }
 
-        return WindowsDirRegex().Replace(text, @"<REDACTED>\");
+        string withoutUnc = UncPathRegex().Replace(text, "<REDACTED_UNC>");
+        return WindowsDirRegex().Replace(withoutUnc, @"<REDACTED>\");
     }
 }
 

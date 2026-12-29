@@ -3,8 +3,9 @@ SamplerState LinearClamp : register(s0);
 
 cbuffer CropParams : register(b0)
 {
-    float4 CropRect; // (x, y, width, height) in [0..1]
-    float4 QuadRect; // (offsetX, offsetY, scaleX, scaleY) in [0..1]
+    float4 CropRect;     // (x, y, width, height) in [0..1]
+    float4 QuadRect;     // (offsetX, offsetY, scaleX, scaleY) in [0..1]
+    float4 FilterParams; // x = DesaturationAmount in [0..1], yzw reserved
 };
 
 struct VSOut
@@ -32,5 +33,7 @@ float4 PSMain(VSOut input) : SV_Target
 
     float2 sampleUv = CropRect.xy + local * CropRect.zw;
     float4 color = SourceTex.Sample(LinearClamp, sampleUv);
-    return float4(color.rgb, 1.0);
+    float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
+    float3 finalRgb = lerp(color.rgb, float3(luma, luma, luma), saturate(FilterParams.x));
+    return float4(finalRgb, 1.0);
 }

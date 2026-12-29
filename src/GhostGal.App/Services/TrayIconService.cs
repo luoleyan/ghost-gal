@@ -12,6 +12,8 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event Action? OpenPickerRequested;
+    public event Action? ControlCenterRequested;
+    public event Action? NextCornerRequested;
     public event Action? HideBossRequested;
     public event Action? ShowFromBossRequested;
     public event Action? ToggleClickThroughRequested;
@@ -22,10 +24,12 @@ public sealed class TrayIconService : IDisposable
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("选择 / 附着游戏...", null, (_, _) => OpenPickerRequested?.Invoke());
+        menu.Items.Add("控制中心...", null, (_, _) => ControlCenterRequested?.Invoke());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("立即隐身 (老板键)", null, (_, _) => HideBossRequested?.Invoke());
         menu.Items.Add("恢复显示", null, (_, _) => ShowFromBossRequested?.Invoke());
         menu.Items.Add("切换穿透锁定", null, (_, _) => ToggleClickThroughRequested?.Invoke());
+        menu.Items.Add("四角瞬移", null, (_, _) => NextCornerRequested?.Invoke());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("应急恢复游戏窗口", null, (_, _) => EmergencyRestoreRequested?.Invoke());
         menu.Items.Add("退出并还原", null, (_, _) => ExitRequested?.Invoke());
@@ -33,7 +37,7 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "GhostGal M1",
+            Text = "GhostGal",
             Visible = true,
             ContextMenuStrip = menu,
         };

@@ -7,71 +7,130 @@ using GhostGal.Core.Diagnostics;
 using GhostGal.Core.Geometry;
 using GhostGal.Core.Hotkeys;
 using GhostGal.Core.Overlay;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Recovery;
+using GhostGal.Core.Theming;
 using GhostGal.Platform.Win32;
 
 namespace GhostGal.App.Services;
 
 public sealed record AttachResult(bool Succeeded, string? Warning, string? ErrorMessage);
 
+public sealed record RoiEditOverlaySnapshot(
+    OverlayViewMode PriorMode,
+    PixelRect? PriorBounds,
+    NormalizedRect? PriorCrop,
+    bool ExpandedForEdit);
+
 /// <summary>
-/// Coordinates GhostGal M1 runtime lifecycle:
-/// - Startup unresolved-journal guard
-/// - Target attach/stow + WGC capture + D3D11 zero-readback projection
+/// Coordinates GhostGal runtime lifecycle across M1 + M2:
+/// - Startup unresolved-journal guard & resilient profile/settings loading
+/// - Target attach/stow + WGC capture + D3D11 zero-readback projection (with crop & GPU desaturation)
 /// - 30Hz DodgeAnimator + CursorDodgePolicy + TopmostGuard
-/// - Strict Boss Key ordering (Pause WGC -> Hide Overlay -> Hide/Mute Target; Un-boss restores PreBossState -> Resume WGC)
-/// - Detach / TargetClosed / ProcessExit safe restoration against OriginalSnapshot.
+/// - Strict Boss Key ordering (Optional BossPauseKey -> Pause WGC -> Hide Overlay -> Hide/Mute Target)
+/// - Per-game profile persistence, view-mode bounds clamping, multi-preset hotkeys & ergonomics actions.
 /// </summary>
 public sealed class AppLifecycleCoordinator : IDisposable
 {
     private static readonly PixelPoint DefaultOffscreenOrigin = new(-24000, -24000);
 
     private readonly string _journalPath;
+    private readonly ProfileStore _profileStore;
+    private readonly AppSettingsStore _settingsStore;
     private readonly IProcessAudioController _audio;
     private readonly ITaskbarTabController _taskbar;
     private readonly GlobalHotkeyService _hotkeys = new();
     private readonly WgcCaptureSession _wgc = new();
-    private readonly DodgeAnimator _dodge = new(normalAlpha: 235, dodgedAlpha: 26, lerpFactor: 0.25);
     private readonly TopmostGuard _topmostGuard = new();
     private readonly WarningAggregator _warnings = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dispatcher _dispatcher;
 
+    private DodgeAnimator _dodge = new(normalAlpha: 235, dodgedAlpha: 26, lerpFactor: 0.25);
     private NativeOverlayWindowHost? _host;
     private DispatcherTimer? _runtimeTimer;
     private CandidateWindowInfo? _attachedTarget;
+    private GameProfile? _activeProfile;
+    private AppSettings _currentSettings;
+    private IReadOnlyList<HotkeyRegistrationResult> _lastHotkeyResults = [];
     private PreBossState? _preBossState;
     private long _lifecycleEpoch;
     private long _lastFgHwnd;
     private long _nextTopmostTickMs;
+    private bool _hotkeysSuspendedForRecording;
     private bool _isMutedUi;
     private bool _disposed;
 
     public OverlaySessionState SessionState { get; } = new();
     public DiagnosticLogRing Log { get; } = new(200);
     public string JournalPath => _journalPath;
+    public ProfileStore ProfileStore => _profileStore;
+    public AppSettingsStore SettingsStore => _settingsStore;
+    public AppSettings CurrentSettings => _currentSettings;
+    public GameProfile? ActiveProfile => _activeProfile;
+    public CandidateWindowInfo? AttachedTarget => _attachedTarget;
+    public NativeOverlayWindowHost? AttachedHost => _host;
+    public OverlayViewMode CurrentViewMode => SessionState.CurrentViewMode;
+    public IReadOnlyList<HotkeyRegistrationResult> LastHotkeyResults => _lastHotkeyResults;
+    public WgcBorderlessStatus? LastBorderlessStatus => _wgc.LastBorderlessStatus;
     public int CallbacksObservedAfterLastPause => _wgc.CallbacksExecutedAfterPause;
     public string? ActiveWarning => _warnings.FormatCombined();
 
     public event Action<string?>? WarningChanged;
     public event Action<OverlayRunState>? RunStateChanged;
+    public event Action? RoiCropRequested;
+    public event Action? ControlCenterRequested;
+    public event Action<OverlayViewMode>? ViewModeChanged;
+    public event Action<GameProfile?>? ProfileChanged;
+    public event Action<AppSettings>? SettingsChanged;
+    public event Action<IReadOnlyList<HotkeyRegistrationResult>>? HotkeysChanged;
 
     public AppLifecycleCoordinator(
         string? journalPath = null,
         IProcessAudioController? audio = null,
-        ITaskbarTabController? taskbar = null)
+        ITaskbarTabController? taskbar = null,
+        string? profileStorePath = null,
+        string? settingsStorePath = null)
     {
+        string appDataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GhostGal");
+
         _journalPath = string.IsNullOrWhiteSpace(journalPath)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GhostGal", "active-session.json")
+            ? Path.Combine(appDataDir, "active-session.json")
             : journalPath;
+        _profileStore = new ProfileStore(string.IsNullOrWhiteSpace(profileStorePath)
+            ? Path.Combine(appDataDir, "profiles.json")
+            : profileStorePath);
+        _settingsStore = new AppSettingsStore(string.IsNullOrWhiteSpace(settingsStorePath)
+            ? Path.Combine(appDataDir, "settings.json")
+            : settingsStorePath);
+
         _audio = audio ?? new WasapiProcessAudioController();
         _taskbar = taskbar ?? ShellTaskbarTabController.Instance;
         _dispatcher = Dispatcher.CurrentDispatcher;
+
+        _currentSettings = _settingsStore.Load(out string? settingsWarn);
+        if (!string.IsNullOrWhiteSpace(settingsWarn))
+        {
+            Log.Add("Warn", settingsWarn);
+            _warnings.Set("settings", settingsWarn);
+        }
+
+        _profileStore.LoadAll(out string? profileWarn);
+        if (!string.IsNullOrWhiteSpace(profileWarn))
+        {
+            Log.Add("Warn", profileWarn);
+            _warnings.Set("profile", profileWarn);
+        }
 
         _wgc.TargetClosed += OnCapturedTargetClosed;
     }
 
     public bool HasUnresolvedJournal() => RecoveryJournalStore.HasJournalFile(_journalPath);
+
+    public GameProfile? FindProfileForCandidate(CandidateWindowInfo candidate) =>
+        _profileStore.FindMatch(candidate.ExePath, candidate.ProcessName);
 
     public RestoreReport RecoverFromJournal()
     {
@@ -99,6 +158,105 @@ public sealed class AppLifecycleCoordinator : IDisposable
         WarningChanged?.Invoke(combined);
     }
 
+    public IReadOnlyList<HotkeyBinding> GetActiveHotkeyBindings()
+    {
+        if (_currentSettings.ActiveHotkeyPreset == HotkeyPresetKind.Custom && _currentSettings.CustomHotkeys.Count > 0)
+        {
+            return _currentSettings.CustomHotkeys;
+        }
+        return HotkeyPresets.GetPreset(_currentSettings.ActiveHotkeyPreset);
+    }
+
+    public void PersistThemeMode(AppThemeMode mode)
+    {
+        if (_currentSettings.ThemeMode == mode) return;
+        _currentSettings = _currentSettings with { ThemeMode = mode };
+        try
+        {
+            _settingsStore.Save(_currentSettings);
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"Failed to save theme mode: {ex.Message}");
+        }
+        SettingsChanged?.Invoke(_currentSettings);
+    }
+
+    public void SuspendHotkeysForRecording()
+    {
+        _hotkeysSuspendedForRecording = true;
+        _hotkeys.UnregisterAll();
+    }
+
+    public void ResumeHotkeysAfterRecording()
+    {
+        _hotkeysSuspendedForRecording = false;
+        if (_host is not null && SessionState.RunState != OverlayRunState.Detached)
+        {
+            RegisterActiveHotkeys(_host.TopHwnd);
+        }
+    }
+
+    public IReadOnlyList<HotkeyRegistrationResult> ApplyHotkeySettings(
+        HotkeyPresetKind preset,
+        IReadOnlyList<HotkeyBinding> bindings)
+    {
+        _hotkeysSuspendedForRecording = false;
+        var customList = preset == HotkeyPresetKind.Custom
+            ? bindings.ToList()
+            : new List<HotkeyBinding>();
+
+        _currentSettings = _currentSettings with
+        {
+            ActiveHotkeyPreset = preset,
+            CustomHotkeys = customList,
+        };
+
+        try
+        {
+            _settingsStore.Save(_currentSettings);
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"Failed to save hotkey settings: {ex.Message}");
+        }
+
+        SettingsChanged?.Invoke(_currentSettings);
+
+        if (_host is not null && SessionState.RunState != OverlayRunState.Detached)
+        {
+            return RegisterActiveHotkeys(_host.TopHwnd);
+        }
+
+        _lastHotkeyResults = [];
+        HotkeysChanged?.Invoke(_lastHotkeyResults);
+        return _lastHotkeyResults;
+    }
+
+    private IReadOnlyList<HotkeyRegistrationResult> RegisterActiveHotkeys(nint hostHwnd)
+    {
+        if (_hotkeysSuspendedForRecording)
+        {
+            return _lastHotkeyResults;
+        }
+
+        var bindings = GetActiveHotkeyBindings();
+        _lastHotkeyResults = _hotkeys.RegisterAll(hostHwnd, bindings);
+        var hkFailed = _lastHotkeyResults.Where(r => !r.Succeeded).Select(r => r.Binding.Action.ToString()).ToList();
+        if (hkFailed.Count > 0)
+        {
+            _warnings.Set("hotkey", $"热键冲突: {string.Join(",", hkFailed)}");
+        }
+        else
+        {
+            _warnings.Clear("hotkey");
+        }
+
+        PublishWarnings();
+        HotkeysChanged?.Invoke(_lastHotkeyResults);
+        return _lastHotkeyResults;
+    }
+
     public AttachResult Attach(CandidateWindowInfo target, StowStrategy strategy, NativeOverlayWindowHost host)
     {
         if (target.IsElevatedOrInaccessible)
@@ -123,6 +281,28 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _host = host;
             WireHostEvents(host);
 
+            string profileKey = ProfileKeyHelper.ComputeExeHash(
+                string.IsNullOrWhiteSpace(target.ExePath) ? target.ProcessName : target.ExePath);
+            var existing = _profileStore.FindMatch(target.ExePath, target.ProcessName);
+            GameProfile profile;
+            if (existing is not null)
+            {
+                profile = (existing with
+                {
+                    ExeFileName = target.ProcessName,
+                    StowStrategy = strategy,
+                }).Normalize();
+            }
+            else
+            {
+                profile = (GameProfile.CreateDefault(profileKey, target.ProcessName) with
+                {
+                    StowStrategy = strategy,
+                    // Spec Section 3.2: KeepInPlace defaults to not hiding target on Boss Key (with persistent warning).
+                    BossKeyHideTargetWindow = strategy != StowStrategy.KeepInPlace,
+                }).Normalize();
+            }
+
             var stow = TargetWindowStower.Stow(
                 target.Hwnd, strategy, DefaultOffscreenOrigin, _journalPath, _audio, taskbarController: _taskbar);
 
@@ -131,28 +311,42 @@ public sealed class AppLifecycleCoordinator : IDisposable
             if (!string.IsNullOrWhiteSpace(stow.Warning)) _warnings.Set("stow", stow.Warning);
             if (!borderless.PropertySetSucceeded) _warnings.Set("borderless", $"去黄框已降级: {borderless.AccessStatus}");
 
-            var hkResults = _hotkeys.RegisterAll(host.TopHwnd, HotkeyPresets.DefaultM1());
-            var hkFailed = hkResults.Where(r => !r.Succeeded).Select(r => r.Binding.Action.ToString()).ToList();
-            if (hkFailed.Count > 0)
-            {
-                _warnings.Set("hotkey", $"热键冲突: {string.Join(",", hkFailed)}");
-            }
-
             _attachedTarget = target;
+            _activeProfile = profile;
             _preBossState = null;
             _isMutedUi = _audio.TryGetProcessAudioState(target.Pid).IsMuted;
             SessionState.MarkAttached(target.Hwnd, strategy);
+            SessionState.SetViewMode(OverlayViewMode.FullVisual);
+
             _topmostGuard.ResetBackoff();
-            _dodge.Reset(235);
-            host.SetAlpha(235);
+            _dodge = new DodgeAnimator(profile.NormalAlpha, profile.DodgedAlpha, lerpFactor: 0.25);
+            _dodge.Reset(profile.NormalAlpha);
+
+            host.Renderer.SetCropRect(null);
+            host.Renderer.SetDesaturation(profile.DesaturationAmount);
+            if (profile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFullBounds))
+            {
+                host.SetBounds(ClampBoundsToActiveMonitors(savedFullBounds));
+            }
+
+            host.SetAlpha(profile.NormalAlpha);
             host.SetClickThrough(false);
+            ApplyExcludeFromCaptureLocked(profile.ExcludeFromCapture);
+            UpdateKeepInPlaceWarningLocked();
+
+            RegisterActiveHotkeys(host.TopHwnd);
+
             host.SetVisible(true);
             host.Chrome.UpdateTargetLabel($"{target.ProcessName} [{strategy}]");
             host.Chrome.UpdateMuteVisual(_isMutedUi);
+            host.Chrome.UpdateViewModeVisual(OverlayViewMode.FullVisual);
 
+            TryPersistActiveProfile();
             PublishWarnings();
             string? combinedWarn = _warnings.FormatCombined();
             RunStateChanged?.Invoke(SessionState.RunState);
+            ViewModeChanged?.Invoke(OverlayViewMode.FullVisual);
+            ProfileChanged?.Invoke(_activeProfile);
 
             StartRuntimeTimer();
             Log.Add("Info", $"Attached {target.ProcessName} via {strategy} (backend={host.Renderer.ActiveBackend}).");
@@ -168,13 +362,313 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
+    public bool TrySwitchViewMode(OverlayViewMode mode)
+    {
+        if (_attachedTarget is null || _host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return false;
+        }
+
+        if (mode == OverlayViewMode.CroppedStrip && !_activeProfile.DialogueRoi.HasValue)
+        {
+            Log.Add("Info", "CroppedStrip requested without DialogueRoi; opening ROI crop editor.");
+            RoiCropRequested?.Invoke();
+            return false;
+        }
+
+        var outgoing = SessionState.CurrentViewMode;
+        var currentBounds = _host.GetWindowBounds();
+        if (currentBounds.HasValue)
+        {
+            var updatedBounds = new Dictionary<OverlayViewMode, PixelRect>(_activeProfile.ModeBounds)
+            {
+                [outgoing] = currentBounds.Value,
+            };
+            _activeProfile = _activeProfile with { ModeBounds = updatedBounds };
+        }
+
+        SessionState.SetViewMode(mode);
+        NormalizedRect? targetCrop = mode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
+        _host.Renderer.SetCropRect(targetCrop);
+
+        if (_activeProfile.ModeBounds.TryGetValue(mode, out var savedIncoming))
+        {
+            _host.SetBounds(ClampBoundsToActiveMonitors(savedIncoming));
+        }
+        else if (mode == OverlayViewMode.CroppedStrip && currentBounds.HasValue)
+        {
+            var workArea = MonitorEnumerator.TryGetMonitorForWindow(_host.TopHwnd)?.WorkArea
+                ?? TargetWindowInspector.TryGetMonitorWorkArea(_host.TopHwnd)
+                ?? currentBounds.Value;
+            var stripRect = LayoutMath.ComputeInitialCroppedStripRect(currentBounds.Value, _host.ChromeHeightPx, workArea);
+            _host.SetBounds(stripRect);
+        }
+
+        _host.Chrome.UpdateViewModeVisual(mode);
+        TryPersistActiveProfile();
+        ViewModeChanged?.Invoke(mode);
+        ProfileChanged?.Invoke(_activeProfile);
+        Log.Add("Info", $"Switched view mode: {outgoing} -> {mode}.");
+        return true;
+    }
+
+    public bool ToggleCropStripViewMode() =>
+        SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip
+            ? TrySwitchViewMode(OverlayViewMode.FullVisual)
+            : TrySwitchViewMode(OverlayViewMode.CroppedStrip);
+
+    public void ApplyDialogueRoi(NormalizedRect? roi, bool switchToCroppedStrip = true)
+    {
+        if (_activeProfile is null) return;
+        _activeProfile = (_activeProfile with { DialogueRoi = roi }).Normalize();
+        TryPersistActiveProfile();
+
+        if (!roi.HasValue)
+        {
+            if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
+            {
+                TrySwitchViewMode(OverlayViewMode.FullVisual);
+            }
+            else
+            {
+                _host?.Renderer.SetCropRect(null);
+            }
+        }
+        else if (switchToCroppedStrip && SessionState.CurrentViewMode != OverlayViewMode.CroppedStrip)
+        {
+            TrySwitchViewMode(OverlayViewMode.CroppedStrip);
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
+        {
+            _host?.Renderer.SetCropRect(roi);
+        }
+
+        ProfileChanged?.Invoke(_activeProfile);
+    }
+
+    public void ApplySpeakerRoi(NormalizedRect? roi)
+    {
+        if (_activeProfile is null) return;
+        _activeProfile = (_activeProfile with { SpeakerRoi = roi }).Normalize();
+        TryPersistActiveProfile();
+        ProfileChanged?.Invoke(_activeProfile);
+    }
+
+    /// <summary>
+    /// Prepares the live D3D11 stage for ROI drag selection: verifies Active state, removes active crop
+    /// so the user sees the full scene, and temporarily expands shrunken CroppedStrip overlays to FullVisual bounds.
+    /// </summary>
+    public RoiEditOverlaySnapshot? BeginRoiEditOverlayExpansion()
+    {
+        if (_host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return null;
+        }
+
+        var priorMode = SessionState.CurrentViewMode;
+        var priorBounds = _host.GetWindowBounds();
+        var priorCrop = priorMode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
+
+        _host.Renderer.SetCropRect(null);
+
+        bool expanded = false;
+        if (priorBounds.HasValue && (priorMode == OverlayViewMode.CroppedStrip || priorBounds.Value.Height < 320))
+        {
+            PixelRect targetExpanded;
+            if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFull) &&
+                savedFull.Width >= 480 && savedFull.Height >= 320)
+            {
+                targetExpanded = ClampBoundsToActiveMonitors(savedFull);
+            }
+            else
+            {
+                var cur = priorBounds.Value;
+                int w = Math.Max(640, cur.Width);
+                int h = Math.Max(420, (int)Math.Round(w * 9.0 / 16.0) + _host.ChromeHeightPx);
+                var proposed = new PixelRect(cur.Left, cur.Bottom - h, cur.Left + w, cur.Bottom);
+                targetExpanded = ClampBoundsToActiveMonitors(proposed);
+            }
+
+            _host.SetBounds(targetExpanded);
+            expanded = true;
+        }
+
+        return new RoiEditOverlaySnapshot(priorMode, priorBounds, priorCrop, expanded);
+    }
+
+    public void EndRoiEditOverlay(RoiEditOverlaySnapshot snapshot, bool restorePriorBoundsAndCrop)
+    {
+        if (_host is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return;
+        }
+
+        if (restorePriorBoundsAndCrop)
+        {
+            if (snapshot.ExpandedForEdit && snapshot.PriorBounds.HasValue)
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+            }
+            _host.Renderer.SetCropRect(snapshot.PriorCrop);
+        }
+        else if (snapshot.ExpandedForEdit && snapshot.PriorMode == OverlayViewMode.CroppedStrip && snapshot.PriorBounds.HasValue)
+        {
+            // Re-edited Dialogue ROI while already in CroppedStrip: restore strip geometry and apply new crop.
+            _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+        }
+    }
+
+    /// <summary>
+    /// Live zero-disk-I/O preview for ControlCenter sliders (avoids fsync churn and list rebuilds on every drag tick).
+    /// </summary>
+    public void PreviewVisualSettings(byte? normalAlpha = null, byte? dodgedAlpha = null, float? desaturation = null)
+    {
+        if (normalAlpha.HasValue)
+        {
+            byte clamped = Math.Clamp(normalAlpha.Value, (byte)38, (byte)255);
+            _dodge.NormalAlpha = clamped;
+            if (!SessionState.ClickThroughEnabled)
+            {
+                _dodge.Reset(clamped);
+                _host?.SetAlpha(clamped);
+            }
+        }
+
+        if (dodgedAlpha.HasValue)
+        {
+            _dodge.DodgedAlpha = Math.Clamp(dodgedAlpha.Value, (byte)13, (byte)255);
+        }
+
+        if (desaturation.HasValue)
+        {
+            float clamped = float.IsFinite(desaturation.Value) ? Math.Clamp(desaturation.Value, 0.0f, 1.0f) : 0.0f;
+            _host?.Renderer.SetDesaturation(clamped);
+        }
+    }
+
+    public void UpdateActiveProfile(Func<GameProfile, GameProfile> mutate)
+    {
+        if (_activeProfile is null) return;
+        var next = mutate(_activeProfile).Normalize();
+        _activeProfile = next;
+
+        // Update DodgeAnimator bounds in-place without resetting interpolated dodge alpha during click-through.
+        _dodge.NormalAlpha = next.NormalAlpha;
+        _dodge.DodgedAlpha = next.DodgedAlpha;
+        if (!SessionState.ClickThroughEnabled)
+        {
+            _dodge.Reset(next.NormalAlpha);
+            _host?.SetAlpha(next.NormalAlpha);
+        }
+
+        _host?.Renderer.SetDesaturation(next.DesaturationAmount);
+        ApplyExcludeFromCaptureLocked(next.ExcludeFromCapture);
+        UpdateKeepInPlaceWarningLocked();
+        PublishWarnings();
+
+        TryPersistActiveProfile();
+        ProfileChanged?.Invoke(_activeProfile);
+    }
+
+    public bool TeleportToNextCorner()
+    {
+        if (_host is null || SessionState.RunState != OverlayRunState.AttachedActive) return false;
+        var bounds = _host.GetWindowBounds();
+        var workArea = TargetWindowInspector.TryGetMonitorWorkArea(_host.TopHwnd);
+        if (!bounds.HasValue || !workArea.HasValue) return false;
+
+        var next = LayoutMath.ComputeNextCornerRect(bounds.Value, workArea.Value, marginPx: 12);
+        _host.SetBounds(next);
+        SaveCurrentModeBounds(next);
+        Log.Add("Info", $"Teleported overlay to corner ({next.Left},{next.Top},{next.Width}x{next.Height}).");
+        return true;
+    }
+
+    public bool MoveToNextMonitor()
+    {
+        if (_host is null || SessionState.RunState != OverlayRunState.AttachedActive) return false;
+        var monitors = MonitorEnumerator.EnumerateMonitors();
+        if (monitors.Count < 2)
+        {
+            Log.Add("Info", "MoveToNextMonitor skipped: single monitor detected.");
+            return false;
+        }
+
+        var bounds = _host.GetWindowBounds();
+        if (!bounds.HasValue) return false;
+
+        var currentMonitor = MonitorEnumerator.TryGetMonitorForWindow(_host.TopHwnd);
+        int currentIdx = currentMonitor is not null
+            ? monitors.ToList().FindIndex(m => m.Handle == currentMonitor.Handle)
+            : 0;
+        if (currentIdx < 0) currentIdx = 0;
+
+        var src = monitors[currentIdx];
+        var dst = monitors[(currentIdx + 1) % monitors.Count];
+        var moved = LayoutMath.MoveBetweenWorkAreas(bounds.Value, src.WorkArea, dst.WorkArea);
+        _host.SetBounds(moved);
+        // Read back actual post-SetWindowPos bounds (accounting for cross-DPI monitor transitions) before persisting.
+        var actual = _host.GetWindowBounds() ?? moved;
+        SaveCurrentModeBounds(actual);
+        Log.Add("Info", $"Moved overlay to monitor #{(currentIdx + 1) % monitors.Count + 1} ({actual.Left},{actual.Top}).");
+        return true;
+    }
+
+    public byte StepNormalOpacity(int deltaPercent)
+    {
+        byte current = _activeProfile?.NormalAlpha ?? (byte)235;
+        byte next = LayoutMath.StepAlpha(current, deltaPercent);
+        if (_activeProfile is not null)
+        {
+            UpdateActiveProfile(p => p with { NormalAlpha = next });
+        }
+        else
+        {
+            _dodge = new DodgeAnimator(next, 26, lerpFactor: 0.25);
+            _dodge.Reset(next);
+            _host?.SetAlpha(next);
+        }
+        return next;
+    }
+
+    public bool ExecuteGameAction(GameActionType action)
+    {
+        if (_attachedTarget is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return false;
+        }
+
+        GameActionBinding? binding = null;
+        if (_activeProfile?.ActionBindings.TryGetValue(action, out var configured) == true)
+        {
+            binding = configured;
+        }
+        else if (GameEnginePresets.BuildBindings(GameEnginePreset.UniversalAdv).TryGetValue(action, out var fallback))
+        {
+            binding = fallback;
+        }
+
+        if (binding is null || binding.Kind == GameActionInputKind.Unbound)
+        {
+            return false;
+        }
+
+        var nativeClient = TargetWindowInspector.TryGetTargetNativeClientSize(_attachedTarget.Hwnd);
+        return InputForwarder.ExecuteActionBinding(_attachedTarget.Hwnd, binding, nativeClient);
+    }
+
+    public void RequestOpenControlCenter() => ControlCenterRequested?.Invoke();
+
+    public void RequestOpenRoiCropEditor() => RoiCropRequested?.Invoke();
+
     public void SetClickThrough(bool enabled)
     {
         SessionState.ClickThroughEnabled = enabled;
         if (!enabled)
         {
-            _dodge.Reset(235);
-            _host?.SetAlpha(235);
+            byte normalAlpha = _activeProfile?.NormalAlpha ?? (byte)235;
+            _dodge.Reset(normalAlpha);
+            _host?.SetAlpha(normalAlpha);
         }
         _host?.SetClickThrough(enabled);
     }
@@ -197,12 +691,22 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_attachedTarget is null || !SessionState.TryEnterBossHidden()) return false;
         Interlocked.Increment(ref _lifecycleEpoch);
 
+        // Optional BossPauseKey: dispatch once BEFORE pausing WGC, muting, and hiding target.
+        if (_activeProfile?.ActionBindings.TryGetValue(GameActionType.BossPauseKey, out var pauseBinding) == true &&
+            pauseBinding.Kind != GameActionInputKind.Unbound)
+        {
+            var nativeClient = TargetWindowInspector.TryGetTargetNativeClientSize(_attachedTarget.Hwnd);
+            InputForwarder.ExecuteActionBinding(_attachedTarget.Hwnd, pauseBinding, nativeClient);
+        }
+
         // Strict ordering: Pause & drain WGC callbacks BEFORE hiding overlay or target window.
         _wgc.Pause();
         _runtimeTimer?.Stop();
         _host?.SetVisible(false);
 
-        bool hideTarget = SessionState.CurrentStowStrategy != StowStrategy.KeepInPlace;
+        bool hideTarget = _activeProfile?.BossKeyHideTargetWindow
+            ?? (SessionState.CurrentStowStrategy != StowStrategy.KeepInPlace);
+
         _preBossState = TargetWindowStower.EnterBossHidden(
             _attachedTarget.Hwnd,
             SessionState.CurrentStowStrategy,
@@ -328,6 +832,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
         RestoreReport report;
         try
         {
+            if (_host is not null && _activeProfile is not null)
+            {
+                var bounds = _host.GetWindowBounds();
+                if (bounds.HasValue)
+                {
+                    SaveCurrentModeBounds(bounds.Value);
+                }
+            }
+
             try { _runtimeTimer?.Stop(); } catch { }
             try { _hotkeys.UnregisterAll(); } catch { }
             try { _wgc.Pause(); } catch { }
@@ -335,15 +848,21 @@ public sealed class AppLifecycleCoordinator : IDisposable
             if (_host is not null)
             {
                 try { UnwireHostEvents(_host); } catch { }
+                try { _host.Renderer.SetCropRect(null); } catch { }
+                try { _host.Renderer.SetDesaturation(0f); } catch { }
                 try { _host.SetClickThrough(false); } catch { }
                 try { _host.SetVisible(false); } catch { }
             }
 
             _attachedTarget = null;
+            _activeProfile = null;
             _preBossState = null;
+            _lastHotkeyResults = [];
             _warnings.ClearAll();
             SessionState.MarkDetached();
             try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
+            try { ProfileChanged?.Invoke(null); } catch { }
+            try { ViewModeChanged?.Invoke(OverlayViewMode.FullVisual); } catch { }
         }
         finally
         {
@@ -351,6 +870,88 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         return report;
+    }
+
+    private void ApplyExcludeFromCaptureLocked(bool exclude)
+    {
+        if (_host is null) return;
+        var (ok, err) = _host.SetExcludeFromCapture(exclude);
+        if (exclude && !ok)
+        {
+            _warnings.Set("wda", $"防录屏 API 返回失败 (Win32 err {err})");
+        }
+        else
+        {
+            _warnings.Clear("wda");
+        }
+    }
+
+    private void UpdateKeepInPlaceWarningLocked()
+    {
+        if (_activeProfile is not null &&
+            _activeProfile.StowStrategy == StowStrategy.KeepInPlace &&
+            !_activeProfile.BossKeyHideTargetWindow)
+        {
+            _warnings.Set("keep-in-place", "KeepInPlace 策略下老板键默认不隐藏原游戏窗，请注意防暴露风险");
+        }
+        else
+        {
+            _warnings.Clear("keep-in-place");
+        }
+    }
+
+    private void SaveCurrentModeBounds(PixelRect bounds)
+    {
+        if (_activeProfile is null) return;
+        var updated = new Dictionary<OverlayViewMode, PixelRect>(_activeProfile.ModeBounds)
+        {
+            [SessionState.CurrentViewMode] = bounds,
+        };
+        _activeProfile = _activeProfile with { ModeBounds = updated };
+        TryPersistActiveProfile();
+    }
+
+    private void TryPersistActiveProfile()
+    {
+        if (_activeProfile is null) return;
+        try
+        {
+            _profileStore.UpsertAndSave(_activeProfile);
+        }
+        catch (Exception ex)
+        {
+            Log.Add("Warn", $"Failed to persist profile: {ex.Message}");
+        }
+    }
+
+    private static PixelRect ClampBoundsToActiveMonitors(PixelRect bounds)
+    {
+        var monitors = MonitorEnumerator.EnumerateMonitors();
+        if (monitors.Count == 0)
+        {
+            return bounds;
+        }
+
+        // Pick the monitor with the largest overlap area; if off-screen (0 overlap), pick the primary monitor.
+        MonitorWorkAreaInfo? best = null;
+        long bestOverlap = -1;
+        foreach (var m in monitors)
+        {
+            int interW = Math.Max(0, Math.Min(bounds.Right, m.WorkArea.Right) - Math.Max(bounds.Left, m.WorkArea.Left));
+            int interH = Math.Max(0, Math.Min(bounds.Bottom, m.WorkArea.Bottom) - Math.Max(bounds.Top, m.WorkArea.Top));
+            long area = (long)interW * interH;
+            if (area > bestOverlap)
+            {
+                bestOverlap = area;
+                best = m;
+            }
+        }
+
+        var chosen = bestOverlap > 0 && best is not null
+            ? best
+            : (monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0]);
+
+        return LayoutMath.ClampToWorkArea(bounds, chosen.WorkArea);
     }
 
     private void OnCapturedTargetClosed()
@@ -446,26 +1047,51 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 ToggleClickThrough();
                 break;
             case HotkeyAction.AdvanceNext:
-                if (_attachedTarget is not null && SessionState.RunState == OverlayRunState.AttachedActive)
-                {
-                    InputForwarder.SendPostMessageKey(_attachedTarget.Hwnd, 0x0D /* VK_RETURN */);
-                }
+                ExecuteGameAction(GameActionType.Next);
                 break;
             case HotkeyAction.BacklogUp:
-                ForwardWheelCenter(120);
+                ExecuteGameAction(GameActionType.BacklogUp);
                 break;
             case HotkeyAction.BacklogDown:
-                ForwardWheelCenter(-120);
+                ExecuteGameAction(GameActionType.BacklogDown);
                 break;
             case HotkeyAction.EmergencyRestore:
                 DetachAndRestore();
                 break;
+            case HotkeyAction.ToggleCropStrip:
+                ToggleCropStripViewMode();
+                break;
+            case HotkeyAction.NextCorner:
+                TeleportToNextCorner();
+                break;
+            case HotkeyAction.NextMonitor:
+                MoveToNextMonitor();
+                break;
+            case HotkeyAction.AutoToggle:
+                ExecuteGameAction(GameActionType.Auto);
+                break;
+            case HotkeyAction.SkipToggle:
+                ExecuteGameAction(GameActionType.Skip);
+                break;
+            case HotkeyAction.HideGameUi:
+                ExecuteGameAction(GameActionType.HideGameUi);
+                break;
+            case HotkeyAction.OpacityUp:
+                StepNormalOpacity(+10);
+                break;
+            case HotkeyAction.OpacityDown:
+                StepNormalOpacity(-10);
+                break;
         }
     }
 
-    private PixelPoint? MapStagePointToTargetClient(PixelPoint stagePt)
+    public PixelPoint? MapStagePointToTargetClient(PixelPoint stagePt)
     {
         if (_attachedTarget is null || _host is null) return null;
+
+        NormalizedRect? activeCrop = SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip
+            ? _activeProfile?.DialogueRoi
+            : null;
 
         var capturedSize = _host.Renderer.LastSourceSize;
         var rects = TargetWindowInspector.TryGetDwmFrameAndClientScreenRects(_attachedTarget.Hwnd);
@@ -474,12 +1100,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             return CoordinateMapper.MapStageToWindowClient(
                 stagePt.X, stagePt.Y, _host.StageSize, capturedSize,
-                r.FrameScreenRect, r.ClientScreenRect, null, nativeClientSize);
+                r.FrameScreenRect, r.ClientScreenRect, activeCrop, nativeClientSize);
         }
 
         var clientSize = nativeClientSize ?? TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
         return clientSize is { } cs
-            ? CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, cs, null)
+            ? CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, cs, activeCrop)
             : null;
     }
 
@@ -505,16 +1131,9 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
-    private void ForwardWheelCenter(int delta)
-    {
-        if (_attachedTarget is null || SessionState.RunState != OverlayRunState.AttachedActive) return;
-        var clientSize = TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
-        if (clientSize is { } cs)
-        {
-            InputForwarder.SendPostMessageWheel(_attachedTarget.Hwnd, new PixelPoint(cs.Width / 2, cs.Height / 2), delta);
-        }
-    }
-
+    private void OnHostBoundsCommitted(PixelRect bounds) => SaveCurrentModeBounds(bounds);
+    private void OnChromeCropToggled() => ToggleCropStripViewMode();
+    private void OnChromeControlCenterRequested() => RequestOpenControlCenter();
     private void OnChromeBossKeyRequested() => EnterBossHidden();
     private void OnChromeDetachRequested() => DetachAndRestore();
 
@@ -523,6 +1142,9 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.HotkeyPressed += OnHotkeyPressed;
         host.StageLeftClicked += OnStageLeftClicked;
         host.StageMouseWheeled += OnStageMouseWheeled;
+        host.BoundsCommitted += OnHostBoundsCommitted;
+        host.Chrome.CropToggled += OnChromeCropToggled;
+        host.Chrome.ControlCenterRequested += OnChromeControlCenterRequested;
         host.Chrome.LockToggled += ToggleClickThrough;
         host.Chrome.MuteToggled += ToggleTargetMute;
         host.Chrome.BossKeyRequested += OnChromeBossKeyRequested;
@@ -534,6 +1156,9 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.HotkeyPressed -= OnHotkeyPressed;
         host.StageLeftClicked -= OnStageLeftClicked;
         host.StageMouseWheeled -= OnStageMouseWheeled;
+        host.BoundsCommitted -= OnHostBoundsCommitted;
+        host.Chrome.CropToggled -= OnChromeCropToggled;
+        host.Chrome.ControlCenterRequested -= OnChromeControlCenterRequested;
         host.Chrome.LockToggled -= ToggleClickThrough;
         host.Chrome.MuteToggled -= ToggleTargetMute;
         host.Chrome.BossKeyRequested -= OnChromeBossKeyRequested;

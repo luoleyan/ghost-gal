@@ -85,6 +85,7 @@ public sealed class GlobalHotkeyService : IDisposable
             PInvoke.UnregisterHotKey(hwnd, id);
         }
         _registered.Clear();
+        _nextId = 0x5100;
     }
 
     public void Dispose() => UnregisterAll();

@@ -24,6 +24,14 @@ public sealed class HotkeyAndSanitizerTests
         Assert.Equal(@"<REDACTED>\game.exe", PathSanitizer.SanitizeExecutablePath(@"C:\Users\Alice\Games\MyGal\game.exe"));
         Assert.DoesNotContain("Alice", PathSanitizer.SanitizeText(@"Failed loading C:\Users\Alice\secret\game.exe"), StringComparison.OrdinalIgnoreCase);
 
+        string rootAndUnc = PathSanitizer.SanitizeText(@"Failed C:\secret.txt and \\corp-nas\share\gal.exe");
+        Assert.DoesNotContain("C:\\", rootAndUnc, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("corp-nas", rootAndUnc, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("share", rootAndUnc, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"<REDACTED>\secret.txt", rootAndUnc);
+        Assert.Contains("<REDACTED_UNC>", rootAndUnc);
+        Assert.Equal(@"Failed <REDACTED>\game.exe", PathSanitizer.SanitizeText(@"Failed C:\Program Files\My Galgame\game.exe"));
+
         var log = new DiagnosticLogRing(capacity: 3);
         log.Add("Info", @"Attached C:\Users\Alice\game.exe");
         log.Add("Warn", "Second");

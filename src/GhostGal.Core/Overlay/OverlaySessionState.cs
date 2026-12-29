@@ -1,3 +1,4 @@
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Recovery;
 
 namespace GhostGal.Core.Overlay;
@@ -17,18 +18,28 @@ public sealed class OverlaySessionState
 {
     private readonly object _lock = new();
     private OverlayRunState _runState = OverlayRunState.Detached;
+    private OverlayViewMode _viewMode = OverlayViewMode.FullVisual;
     private long _attachedTargetHwnd;
     private StowStrategy _stowStrategy = RecoveryDefaults.DefaultStowStrategy;
     private bool _clickThroughEnabled;
     private long _focusSeq;
 
     public OverlayRunState RunState { get { lock (_lock) return _runState; } }
+    public OverlayViewMode CurrentViewMode { get { lock (_lock) return _viewMode; } }
     public long AttachedTargetHwnd { get { lock (_lock) return _attachedTargetHwnd; } }
     public StowStrategy CurrentStowStrategy { get { lock (_lock) return _stowStrategy; } }
     public bool ClickThroughEnabled
     {
         get { lock (_lock) return _clickThroughEnabled; }
         set { lock (_lock) _clickThroughEnabled = value; }
+    }
+
+    public void SetViewMode(OverlayViewMode mode)
+    {
+        lock (_lock)
+        {
+            _viewMode = mode;
+        }
     }
 
     public void MarkAttached(long targetHwnd, StowStrategy strategy)
@@ -47,6 +58,7 @@ public sealed class OverlaySessionState
         {
             _attachedTargetHwnd = 0;
             _clickThroughEnabled = false;
+            _viewMode = OverlayViewMode.FullVisual;
             _runState = OverlayRunState.Detached;
         }
     }

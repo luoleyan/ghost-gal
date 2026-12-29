@@ -2,12 +2,15 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using GhostGal.App.Theming;
+using GhostGal.Core.Profiles;
 
 namespace GhostGal.App.Views;
 
 public partial class OverlayChromeControl : System.Windows.Controls.UserControl
 {
     public event Action? DragRequested;
+    public event Action? CropToggled;
+    public event Action? ControlCenterRequested;
     public event Action? LockToggled;
     public event Action? MuteToggled;
     public event Action? BossKeyRequested;
@@ -62,6 +65,13 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         BtnMute.Style = (Style)FindResource(muted ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
     }
 
+    public void UpdateViewModeVisual(OverlayViewMode mode)
+    {
+        bool cropped = mode == OverlayViewMode.CroppedStrip;
+        BtnCrop.Content = cropped ? "全屏" : "裁切";
+        BtnCrop.Style = (Style)FindResource(cropped ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
+    }
+
     private void OnDragAreaMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton == MouseButtonState.Pressed)
@@ -70,6 +80,8 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnCropClick(object sender, RoutedEventArgs e) => CropToggled?.Invoke();
+    private void OnControlCenterClick(object sender, RoutedEventArgs e) => ControlCenterRequested?.Invoke();
     private void OnLockClick(object sender, RoutedEventArgs e) => LockToggled?.Invoke();
     private void OnMuteClick(object sender, RoutedEventArgs e) => MuteToggled?.Invoke();
     private void OnBossClick(object sender, RoutedEventArgs e) => BossKeyRequested?.Invoke();
