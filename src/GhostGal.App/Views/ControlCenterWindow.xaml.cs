@@ -7,8 +7,11 @@ using System.Windows.Threading;
 using GhostGal.App.Services;
 using GhostGal.App.Theming;
 using GhostGal.Core.Hotkeys;
+using GhostGal.Core.Ocr;
 using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
+using GhostGal.Core.Translation;
+using GhostGal.OcrAndTranslate;
 using GhostGal.Platform.Win32;
 using MediaBrush = System.Windows.Media.Brush;
 using WpfButton = System.Windows.Controls.Button;
@@ -39,6 +42,8 @@ public partial class ControlCenterWindow : Window
     private List<HotkeyBinding> _draftHotkeys = [];
     private HotkeyAction? _recordingHotkeyAction;
     private GameActionType? _recordingGameAction;
+    private CancellationTokenSource? _onnxDownloadCts;
+    private bool _hasUnsavedDuplicateDraft;
     private bool _pendingSliderSave;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
@@ -60,6 +65,7 @@ public partial class ControlCenterWindow : Window
 
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
         _coordinator.ProfileChanged += OnCoordinatorChanged;
+        _coordinator.SettingsChanged += OnCoordinatorSettingsChanged;
         _coordinator.ViewModeChanged += OnCoordinatorViewModeChanged;
         _coordinator.HotkeysChanged += OnCoordinatorHotkeysChanged;
         _coordinator.WarningChanged += OnCoordinatorWarningChanged;
@@ -75,8 +81,12 @@ public partial class ControlCenterWindow : Window
     {
         FlushPendingSliderSave();
         CancelPendingRecording(resumeHotkeys: true);
+        try { _onnxDownloadCts?.Cancel(); } catch { }
+        try { _onnxDownloadCts?.Dispose(); } catch { }
+        _onnxDownloadCts = null;
         ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
         _coordinator.ProfileChanged -= OnCoordinatorChanged;
+        _coordinator.SettingsChanged -= OnCoordinatorSettingsChanged;
         _coordinator.ViewModeChanged -= OnCoordinatorViewModeChanged;
         _coordinator.HotkeysChanged -= OnCoordinatorHotkeysChanged;
         _coordinator.WarningChanged -= OnCoordinatorWarningChanged;
@@ -100,6 +110,7 @@ public partial class ControlCenterWindow : Window
     }
 
     private void OnCoordinatorChanged(GameProfile? _) => DispatchRefresh();
+    private void OnCoordinatorSettingsChanged(AppSettings _) => DispatchRefresh();
     private void OnCoordinatorViewModeChanged(OverlayViewMode _) => DispatchRefresh();
     private void OnCoordinatorHotkeysChanged(IReadOnlyList<HotkeyRegistrationResult> _) => DispatchRefresh();
     private void OnCoordinatorWarningChanged(string? _) => DispatchRefresh();
@@ -146,6 +157,7 @@ public partial class ControlCenterWindow : Window
             // Tab 1: View & Stealth
             BtnModeFull.IsEnabled = attached;
             BtnModeCrop.IsEnabled = attached;
+            BtnModeDisguise.IsEnabled = attached;
             BtnEditRoi.IsEnabled = attached;
             BtnClearRoi.IsEnabled = attached && profile?.DialogueRoi is not null;
             BtnNextCorner.IsEnabled = attached;
@@ -154,6 +166,10 @@ public partial class ControlCenterWindow : Window
             SliderDodgedAlpha.IsEnabled = attached;
             SliderDesaturation.IsEnabled = attached;
             ChkExcludeCapture.IsEnabled = attached;
+
+            var activeHotkeys = _coordinator.GetActiveHotkeyBindings();
+            BtnNextCorner.Content = FormatButtonWithHotkey("四角瞬移", HotkeyAction.NextCorner, activeHotkeys);
+            BtnNextMonitor.Content = FormatButtonWithHotkey("切换显示器", HotkeyAction.NextMonitor, activeHotkeys);
 
             if (profile is not null)
             {
@@ -174,10 +190,10 @@ public partial class ControlCenterWindow : Window
                 ChkExcludeCapture.IsChecked = profile.ExcludeFromCapture;
             }
 
-            // Tab 2: Hotkeys
-            if (!_recordingHotkeyAction.HasValue)
+            // Tab 2: Hotkeys (M2 minor #1: preserve dirty duplicate draft across unrelated RefreshAll events)
+            if (!_recordingHotkeyAction.HasValue && !_hasUnsavedDuplicateDraft)
             {
-                _draftHotkeys = _coordinator.GetActiveHotkeyBindings().ToList();
+                _draftHotkeys = activeHotkeys.ToList();
             }
             TxtHotkeyPresetStatus.Text = $"当前预设：{FormatPresetName(_coordinator.CurrentSettings.ActiveHotkeyPreset)}";
             RefreshHotkeyRows();
@@ -199,7 +215,10 @@ public partial class ControlCenterWindow : Window
             }
             RefreshGameActionRows();
 
-            // Tab 4: Diagnostics
+            // Tab 4: OCR, Translation & Disguise
+            RefreshOcrAndTranslationTab(profile, attached);
+
+            // Tab 5: Diagnostics
             RefreshDiagnostics();
         }
         finally
@@ -345,7 +364,8 @@ public partial class ControlCenterWindow : Window
         string borderlessText = borderless is null
             ? "未探测"
             : $"API={borderless.ApiAvailable}, Auth={borderless.AccessStatus}, SetOk={borderless.PropertySetSucceeded}, Readback={borderless.ReadbackIsBorderRequired}";
-        TxtDiagSummary.Text = $"渲染后端：{backend}  |  WGC 去黄框：{borderlessText}";
+        var ocrTel = _coordinator.GetOcrTelemetry();
+        TxtDiagSummary.Text = $"渲染后端：{backend} | 去黄框：{borderlessText}\nOCR 统计：Readback={ocrTel.StagingReadbackCount}, Invocations={ocrTel.OcrInvocationCount}, ONNXLoaded={ocrTel.OnnxLoadedInMemory}";
         TxtDiagWarnings.Text = string.IsNullOrWhiteSpace(_coordinator.ActiveWarning)
             ? "当前活动告警：无"
             : $"当前活动告警：{_coordinator.ActiveWarning}";
@@ -467,11 +487,13 @@ public partial class ControlCenterWindow : Window
         var duplicates = HotkeyConflictDetector.FindDuplicates(_draftHotkeys);
         if (duplicates.Count > 0)
         {
+            _hasUnsavedDuplicateDraft = true;
             _coordinator.ResumeHotkeysAfterRecording();
             RefreshHotkeyRows();
             return;
         }
 
+        _hasUnsavedDuplicateDraft = false;
         _coordinator.ApplyHotkeySettings(HotkeyPresetKind.Custom, _draftHotkeys);
         TxtFooter.Text = "自定义快捷键已保存并重新注册。";
         RefreshAll();
@@ -498,6 +520,7 @@ public partial class ControlCenterWindow : Window
 
     private void OnSwitchFullVisualClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.FullVisual);
     private void OnSwitchCroppedStripClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.CroppedStrip);
+    private void OnSwitchTextDisguiseClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise);
     private void OnOpenRoiEditorClick(object sender, RoutedEventArgs e) => _coordinator.RequestOpenRoiCropEditor();
     private void OnClearRoiClick(object sender, RoutedEventArgs e) => _coordinator.ApplyDialogueRoi(null, switchToCroppedStrip: false);
     private void OnAlphaDownClick(object sender, RoutedEventArgs e) => _coordinator.StepNormalOpacity(-10);
@@ -585,6 +608,7 @@ public partial class ControlCenterWindow : Window
     private void ApplyPreset(HotkeyPresetKind preset)
     {
         _recordingHotkeyAction = null;
+        _hasUnsavedDuplicateDraft = false;
         var list = HotkeyPresets.GetPreset(preset);
         _draftHotkeys = list.ToList();
         _coordinator.ApplyHotkeySettings(preset, list);
@@ -703,8 +727,275 @@ public partial class ControlCenterWindow : Window
             HotkeyAction.HideGameUi => "隐藏游戏对话框",
             HotkeyAction.OpacityUp => "增加透明度 (+10%)",
             HotkeyAction.OpacityDown => "降低透明度 (-10%)",
+            HotkeyAction.ToggleTextDisguise => "切换文本伪装模式",
+            HotkeyAction.PeekVisual => "Peek 闪看原画面",
             _ => action.ToString(),
         };
+
+    private static string FormatButtonWithHotkey(string baseText, HotkeyAction action, IReadOnlyList<HotkeyBinding> bindings)
+    {
+        var binding = bindings.FirstOrDefault(b => b.Action == action);
+        if (binding is null || binding.VirtualKey == 0) return baseText;
+        return $"{baseText} ({HotkeyFormatter.Format(binding.Modifiers, binding.VirtualKey)})";
+    }
+
+    private void RefreshOcrAndTranslationTab(GameProfile? profile, bool attached)
+    {
+        DisguiseSkinKind skin = profile?.ActiveSkin ?? DisguiseSkinKind.Terminal;
+        RadSkinTerminal.IsChecked = skin == DisguiseSkinKind.Terminal;
+        RadSkinIde.IsChecked = skin == DisguiseSkinKind.IdeComment;
+        RadSkinMinimal.IsChecked = skin == DisguiseSkinKind.MinimalReader;
+        RadSkinTerminal.IsEnabled = attached;
+        RadSkinIde.IsEnabled = attached;
+        RadSkinMinimal.IsEnabled = attached;
+
+        ChkPeekAutoReturn.IsChecked = profile?.PeekAutoReturnOnClick ?? true;
+        ChkPeekAutoReturn.IsEnabled = attached;
+
+        OcrEnginePreference ocrPref = profile?.OcrEnginePreference ?? OcrEnginePreference.WinRtBuiltIn;
+        RadOcrWinRt.IsChecked = ocrPref == OcrEnginePreference.WinRtBuiltIn;
+        RadOcrOnnx.IsChecked = ocrPref == OcrEnginePreference.OnnxPpOcr;
+        RadOcrWinRt.IsEnabled = attached;
+        RadOcrOnnx.IsEnabled = attached;
+
+        OcrLanguage lang = profile?.OcrLanguage ?? OcrLanguage.Auto;
+        RadLangAuto.IsChecked = lang == OcrLanguage.Auto;
+        RadLangZh.IsChecked = lang == OcrLanguage.ZhHans;
+        RadLangJa.IsChecked = lang == OcrLanguage.Japanese;
+        RadLangEn.IsChecked = lang == OcrLanguage.English;
+        RadLangAuto.IsEnabled = attached;
+        RadLangZh.IsEnabled = attached;
+        RadLangJa.IsEnabled = attached;
+        RadLangEn.IsEnabled = attached;
+
+        var installedWinRt = WinRtOcrEngine.GetInstalledLanguageTags();
+        TxtWinRtLangs.Text = installedWinRt.Count > 0
+            ? $"系统已安装 WinRT OCR 语言包：{string.Join(", ", installedWinRt)}"
+            : "系统未检测到 WinRT OCR 语言包：请在 Windows 设置安装，或导入 ONNX PP-OCR 模型。";
+
+        var onnxStatus = _coordinator.OnnxModelManager.GetStatus();
+        string memText = _coordinator.IsOnnxLoaded ? "当前已驻留内存" : "当前未驻留内存 (0 MB 额外开销)";
+        TxtOnnxStatus.Text = $"ONNX PP-OCR：{onnxStatus.Summary} · {memText}";
+        BtnOnnxUnload.IsEnabled = _coordinator.IsOnnxLoaded;
+
+        TranslationMode tMode = profile?.TranslationMode ?? TranslationMode.OriginalOnly;
+        RadTransOriginal.IsChecked = tMode == TranslationMode.OriginalOnly;
+        RadTransOnly.IsChecked = tMode == TranslationMode.TranslatedOnly;
+        RadTransBilingual.IsChecked = tMode == TranslationMode.Bilingual;
+        RadTransOriginal.IsEnabled = attached;
+        RadTransOnly.IsEnabled = attached;
+        RadTransBilingual.IsEnabled = attached;
+
+        var cfg = _coordinator.CurrentSettings.EffectiveTranslationConfig;
+        RadProvNone.IsChecked = cfg.Provider == TranslationProviderId.None;
+        RadProvOpenAi.IsChecked = cfg.Provider == TranslationProviderId.OpenAiCompatible;
+        RadProvDeepL.IsChecked = cfg.Provider == TranslationProviderId.DeepL;
+        RadProvOllama.IsChecked = cfg.Provider == TranslationProviderId.Ollama;
+
+        if (!TxtEndpointUrl.IsKeyboardFocused) TxtEndpointUrl.Text = cfg.EndpointUrl;
+        if (!TxtModelId.IsKeyboardFocused) TxtModelId.Text = cfg.ModelId;
+        if (!TxtPromptVersion.IsKeyboardFocused) TxtPromptVersion.Text = cfg.PromptVersion;
+        if (!TxtSourceLang.IsKeyboardFocused) TxtSourceLang.Text = cfg.SourceLang;
+        if (!TxtTargetLang.IsKeyboardFocused) TxtTargetLang.Text = cfg.TargetLang;
+        ChkUseContext.IsChecked = cfg.UseContext;
+        SliderContextWindow.Value = cfg.ContextWindowSize;
+        TxtContextWindowValue.Text = $"{cfg.ContextWindowSize}句";
+
+        UpdateSecretStatusDisplay(cfg.Provider);
+    }
+
+    private void UpdateSecretStatusDisplay(TranslationProviderId provider)
+    {
+        string? secretKey = TranslationSecretKeys.KeyForProvider(provider);
+        if (secretKey is null)
+        {
+            TxtSecretStatus.Text = provider == TranslationProviderId.Ollama ? "本地无需密钥" : "未启用云端翻译";
+            PwdApiKey.IsEnabled = false;
+            BtnClearApiKey.IsEnabled = false;
+            return;
+        }
+
+        bool hasKey = _coordinator.SecretStore.HasSecret(secretKey);
+        TxtSecretStatus.Text = hasKey ? "已加密存储 (Windows DPAPI)" : "未配置密钥";
+        PwdApiKey.IsEnabled = true;
+        BtnClearApiKey.IsEnabled = hasKey;
+    }
+
+    private TranslationProviderId GetSelectedTranslationProvider() =>
+        RadProvOpenAi.IsChecked == true ? TranslationProviderId.OpenAiCompatible
+        : RadProvDeepL.IsChecked == true ? TranslationProviderId.DeepL
+        : RadProvOllama.IsChecked == true ? TranslationProviderId.Ollama
+        : TranslationProviderId.None;
+
+    private void OnDisguiseSkinChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        DisguiseSkinKind skin = RadSkinIde.IsChecked == true ? DisguiseSkinKind.IdeComment
+            : RadSkinMinimal.IsChecked == true ? DisguiseSkinKind.MinimalReader
+            : DisguiseSkinKind.Terminal;
+        _coordinator.UpdateActiveProfile(p => p with { ActiveSkin = skin });
+        TxtFooter.Text = $"已切换伪装皮肤：{skin}。";
+    }
+
+    private void OnPeekAutoReturnChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        bool autoRet = ChkPeekAutoReturn.IsChecked == true;
+        _coordinator.UpdateActiveProfile(p => p with { PeekAutoReturnOnClick = autoRet });
+    }
+
+    private void OnOcrEngineChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        OcrEnginePreference pref = RadOcrOnnx.IsChecked == true ? OcrEnginePreference.OnnxPpOcr : OcrEnginePreference.WinRtBuiltIn;
+        _coordinator.UpdateActiveProfile(p => p with { OcrEnginePreference = pref });
+        TxtFooter.Text = $"OCR 引擎已切换为：{pref}。";
+    }
+
+    private void OnOcrLanguageChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        OcrLanguage lang = RadLangZh.IsChecked == true ? OcrLanguage.ZhHans
+            : RadLangJa.IsChecked == true ? OcrLanguage.Japanese
+            : RadLangEn.IsChecked == true ? OcrLanguage.English
+            : OcrLanguage.Auto;
+        _coordinator.UpdateActiveProfile(p => p with { OcrLanguage = lang });
+    }
+
+    private void OnOnnxImportOfflineClick(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "选择包含 ONNX PP-OCR 模型 (*det*.onnx, *rec*.onnx, *dict*.txt) 的离线目录",
+            UseDescriptionForTitle = true,
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        var res = _coordinator.OnnxModelManager.ImportOfflineDirectory(dlg.SelectedPath);
+        TxtFooter.Text = res.Message;
+        RefreshAll();
+    }
+
+    private async void OnOnnxDownloadMirrorsClick(object sender, RoutedEventArgs e)
+    {
+        if (_onnxDownloadCts is not null) return;
+        _onnxDownloadCts = new CancellationTokenSource();
+        BtnOnnxDownload.IsEnabled = false;
+        BtnOnnxImport.IsEnabled = false;
+        TxtFooter.Text = "正在从 ModelScope 主镜像（失败自动回退 GitHub）下载 PP-OCRv5 模型...";
+        try
+        {
+            var progress = new Progress<double>(p => TxtFooter.Text = $"ONNX 模型下载进度：{p:P0}...");
+            var res = await _coordinator.OnnxModelManager.DownloadFromMirrorsAsync(progress, _onnxDownloadCts.Token);
+            TxtFooter.Text = res.Message;
+        }
+        finally
+        {
+            _onnxDownloadCts?.Dispose();
+            _onnxDownloadCts = null;
+            BtnOnnxDownload.IsEnabled = true;
+            BtnOnnxImport.IsEnabled = true;
+            RefreshAll();
+        }
+    }
+
+    private void OnOnnxUnloadNowClick(object sender, RoutedEventArgs e)
+    {
+        _coordinator.UnloadOnnxModelsNow();
+        TxtFooter.Text = "已主动卸载 ONNX 推理会话并释放内存。";
+        RefreshAll();
+    }
+
+    private void OnTranslationModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        TranslationMode mode = RadTransOnly.IsChecked == true ? TranslationMode.TranslatedOnly
+            : RadTransBilingual.IsChecked == true ? TranslationMode.Bilingual
+            : TranslationMode.OriginalOnly;
+        _coordinator.UpdateActiveProfile(p => p with { TranslationMode = mode });
+    }
+
+    private void OnTranslationProviderSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || TxtEndpointUrl is null || TxtModelId is null) return;
+        var prov = GetSelectedTranslationProvider();
+        UpdateSecretStatusDisplay(prov);
+
+        // Offer sensible default endpoint/model when user switches provider from another provider's default.
+        string curUrl = TxtEndpointUrl.Text.Trim();
+        bool isKnownDefaultUrl =
+            string.IsNullOrEmpty(curUrl) ||
+            curUrl.Equals("https://api.openai.com/v1/chat/completions", StringComparison.OrdinalIgnoreCase) ||
+            curUrl.Equals("https://api-free.deepl.com/v2/translate", StringComparison.OrdinalIgnoreCase) ||
+            curUrl.Equals("http://127.0.0.1:11434/api/chat", StringComparison.OrdinalIgnoreCase);
+
+        if (isKnownDefaultUrl)
+        {
+            TxtEndpointUrl.Text = prov switch
+            {
+                TranslationProviderId.DeepL => "https://api-free.deepl.com/v2/translate",
+                TranslationProviderId.Ollama => "http://127.0.0.1:11434/api/chat",
+                _ => "https://api.openai.com/v1/chat/completions",
+            };
+        }
+
+        string curModel = TxtModelId.Text.Trim();
+        bool isKnownDefaultModel =
+            string.IsNullOrEmpty(curModel) ||
+            curModel.Equals("gpt-4o-mini", StringComparison.OrdinalIgnoreCase) ||
+            curModel.Equals("deepl-v2", StringComparison.OrdinalIgnoreCase) ||
+            curModel.Equals("qwen2.5:7b", StringComparison.OrdinalIgnoreCase);
+
+        if (isKnownDefaultModel)
+        {
+            TxtModelId.Text = prov switch
+            {
+                TranslationProviderId.DeepL => "deepl-v2",
+                TranslationProviderId.Ollama => "qwen2.5:7b",
+                _ => "gpt-4o-mini",
+            };
+        }
+    }
+
+    private void OnContextWindowChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TxtContextWindowValue is null) return;
+        TxtContextWindowValue.Text = $"{(int)Math.Round(e.NewValue)}句";
+    }
+
+    private void OnSaveTranslationClick(object sender, RoutedEventArgs e)
+    {
+        var prov = GetSelectedTranslationProvider();
+        var cur = _coordinator.CurrentSettings.EffectiveTranslationConfig;
+        var next = new TranslationProviderConfig(
+            Provider: prov,
+            EndpointUrl: TxtEndpointUrl.Text,
+            ModelId: TxtModelId.Text,
+            PromptVersion: TxtPromptVersion.Text,
+            SourceLang: TxtSourceLang.Text,
+            TargetLang: TxtTargetLang.Text,
+            ContextWindowSize: (int)Math.Round(SliderContextWindow.Value),
+            UseContext: ChkUseContext.IsChecked == true,
+            TimeoutMs: cur.TimeoutMs).Normalize();
+
+        string? newKey = string.IsNullOrWhiteSpace(PwdApiKey.Password) ? null : PwdApiKey.Password.Trim();
+        _coordinator.UpdateTranslationConfig(next, newApiKey: newKey, clearApiKey: false);
+        PwdApiKey.Clear();
+        TxtFooter.Text = newKey is not null
+            ? $"翻译配置已保存，API Key 已通过 Windows DPAPI 加密存储。"
+            : $"翻译配置已保存（后端：{prov}）。";
+        RefreshAll();
+    }
+
+    private void OnClearApiKeyClick(object sender, RoutedEventArgs e)
+    {
+        var prov = GetSelectedTranslationProvider();
+        var cur = _coordinator.CurrentSettings.EffectiveTranslationConfig;
+        _coordinator.UpdateTranslationConfig(cur with { Provider = prov }, newApiKey: null, clearApiKey: true);
+        PwdApiKey.Clear();
+        TxtFooter.Text = "已清除当前后端的 DPAPI 加密密钥。";
+        RefreshAll();
+    }
 
     private static string FormatGameAction(GameActionType action) =>
         action switch

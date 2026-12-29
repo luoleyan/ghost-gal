@@ -10,6 +10,8 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
 {
     public event Action? DragRequested;
     public event Action? CropToggled;
+    public event Action? DisguiseToggled;
+    public event Action? PeekRequested;
     public event Action? ControlCenterRequested;
     public event Action? LockToggled;
     public event Action? MuteToggled;
@@ -68,8 +70,18 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
     public void UpdateViewModeVisual(OverlayViewMode mode)
     {
         bool cropped = mode == OverlayViewMode.CroppedStrip;
+        bool disguised = mode == OverlayViewMode.TextDisguise;
         BtnCrop.Content = cropped ? "全屏" : "裁切";
         BtnCrop.Style = (Style)FindResource(cropped ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
+        BtnDisguise.Content = disguised ? "画面" : "伪装";
+        BtnDisguise.Style = (Style)FindResource(disguised ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
+        BtnPeek.Visibility = disguised ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void UpdatePeekVisual(bool peeking)
+    {
+        BtnPeek.Content = peeking ? "退回" : "闪看";
+        BtnPeek.Style = (Style)FindResource(peeking ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
     }
 
     private void OnDragAreaMouseDown(object sender, MouseButtonEventArgs e)
@@ -81,6 +93,8 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
     }
 
     private void OnCropClick(object sender, RoutedEventArgs e) => CropToggled?.Invoke();
+    private void OnDisguiseClick(object sender, RoutedEventArgs e) => DisguiseToggled?.Invoke();
+    private void OnPeekClick(object sender, RoutedEventArgs e) => PeekRequested?.Invoke();
     private void OnControlCenterClick(object sender, RoutedEventArgs e) => ControlCenterRequested?.Invoke();
     private void OnLockClick(object sender, RoutedEventArgs e) => LockToggled?.Invoke();
     private void OnMuteClick(object sender, RoutedEventArgs e) => MuteToggled?.Invoke();

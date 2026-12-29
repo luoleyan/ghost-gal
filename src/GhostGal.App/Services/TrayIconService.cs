@@ -14,6 +14,8 @@ public sealed class TrayIconService : IDisposable
     public event Action? OpenPickerRequested;
     public event Action? ControlCenterRequested;
     public event Action? NextCornerRequested;
+    public event Action? ToggleDisguiseRequested;
+    public event Action? PeekVisualRequested;
     public event Action? HideBossRequested;
     public event Action? ShowFromBossRequested;
     public event Action? ToggleClickThroughRequested;
@@ -29,6 +31,8 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add("立即隐身 (老板键)", null, (_, _) => HideBossRequested?.Invoke());
         menu.Items.Add("恢复显示", null, (_, _) => ShowFromBossRequested?.Invoke());
         menu.Items.Add("切换穿透锁定", null, (_, _) => ToggleClickThroughRequested?.Invoke());
+        menu.Items.Add("切换文本伪装", null, (_, _) => ToggleDisguiseRequested?.Invoke());
+        menu.Items.Add("Peek 闪看原画面", null, (_, _) => PeekVisualRequested?.Invoke());
         menu.Items.Add("四角瞬移", null, (_, _) => NextCornerRequested?.Invoke());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("应急恢复游戏窗口", null, (_, _) => EmergencyRestoreRequested?.Invoke());

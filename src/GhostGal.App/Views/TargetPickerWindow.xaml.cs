@@ -279,6 +279,14 @@ public partial class TargetPickerWindow : Window
                 ChkExcludeCapture.IsChecked = savedProfile.ExcludeFromCapture;
                 TxtFooterStatus.Text = $"已匹配历史配置：{savedProfile.ExeFileName}（{savedProfile.StowStrategy}{(savedProfile.DialogueRoi.HasValue ? " · 含对话 ROI" : string.Empty)}）";
             }
+            else
+            {
+                // M2 minor #2: reset strategy and capture-exclusion controls to defaults for unprofiled windows.
+                OptZBottom.IsChecked = true;
+                OptOffscreen.IsChecked = false;
+                OptKeepInPlace.IsChecked = false;
+                ChkExcludeCapture.IsChecked = false;
+            }
         }
     }
 

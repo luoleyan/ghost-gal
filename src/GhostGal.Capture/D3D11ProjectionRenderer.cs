@@ -163,6 +163,15 @@ public sealed class D3D11ProjectionRenderer : IDisposable
         }
     }
 
+    public void ExecuteUnderDeviceLock(Action<ID3D11DeviceContext> action)
+    {
+        lock (_renderLock)
+        {
+            if (_disposed) return;
+            action(_context);
+        }
+    }
+
     public void Resize(int width, int height)
     {
         int w = Math.Max(1, width);

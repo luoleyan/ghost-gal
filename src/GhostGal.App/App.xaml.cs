@@ -72,6 +72,8 @@ public partial class App : System.Windows.Application
         _tray.OpenPickerRequested += ShowPickerWindow;
         _tray.ControlCenterRequested += ShowControlCenterWindow;
         _tray.NextCornerRequested += () => _coordinator.TeleportToNextCorner();
+        _tray.ToggleDisguiseRequested += () => _coordinator.ToggleTextDisguiseViewMode();
+        _tray.PeekVisualRequested += () => _coordinator.TogglePeekVisual();
         _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
         _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
         _tray.ToggleClickThroughRequested += () => _coordinator.ToggleClickThrough();
