@@ -24,5 +24,6 @@
     <ProjectReference Include="..\GhostGal.Core\GhostGal.Core.csproj" />
     <ProjectReference Include="..\GhostGal.Platform.Win32\GhostGal.Platform.Win32.csproj" />
     <ProjectReference Include="..\GhostGal.Capture\GhostGal.Capture.csproj" />
+    <ProjectReference Include="..\GhostGal.OcrAndTranslate\GhostGal.OcrAndTranslate.csproj" />
   </ItemGroup>
 </Project>

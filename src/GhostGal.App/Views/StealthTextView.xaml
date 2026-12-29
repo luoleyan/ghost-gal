@@ -1,0 +1,142 @@
+<UserControl x:Class="GhostGal.App.Views.StealthTextView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource WindowBaseBrush}"
+             Foreground="{DynamicResource TextPrimaryBrush}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/GhostGal.App;component/Theming/GhostGalStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid x:Name="RootSurface" Background="{DynamicResource WindowBaseBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Subtle skin-specific header strip -->
+    <Border x:Name="SkinHeaderBar"
+            Grid.Row="0"
+            Background="{DynamicResource SurfaceCardBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="10,4">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="闪看"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="Peek Visual 闪看原画面点选分支"
+                  Click="OnPeekClick" />
+          <Button Content="下一句"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="推进下一句对话"
+                  Click="OnAdvanceClick" />
+          <Button Content="设置"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="打开 OCR 与翻译设置"
+                  Click="OnControlCenterClick" />
+        </StackPanel>
+        <TextBlock x:Name="TxtSkinHeader"
+                   Text="ghost-build — dotnet watch (idle)"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                   FontSize="11"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <!-- Scrollable local dialogue stream (click any line to copy) -->
+    <ScrollViewer x:Name="HistoryScroll"
+                  Grid.Row="1"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="10,8">
+      <StackPanel>
+        <TextBlock x:Name="TxtEmptyHint"
+                   Text="等待对话框内容稳定（8Hz 零空转差分监测中）..."
+                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                   FontSize="12"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   Margin="2,4" />
+
+        <ItemsControl x:Name="DialogueLinesControl">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{Binding RowBackground}"
+                      BorderBrush="{Binding RowBorderBrush}"
+                      BorderThickness="{Binding RowBorderThickness}"
+                      CornerRadius="6"
+                      Padding="8,5"
+                      Margin="0,0,0,5"
+                      Cursor="Hand"
+                      MouseLeftButtonUp="OnLineMouseUp"
+                      Tag="{Binding CopyText}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding LinePrefix}"
+                             FontFamily="{Binding ContentFontFamily}"
+                             FontSize="{Binding PrefixFontSize}"
+                             Foreground="{Binding PrefixBrush}"
+                             Margin="0,0,8,0"
+                             VerticalAlignment="Top"
+                             Visibility="{Binding PrefixVisibility}" />
+                  <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding PrimaryLine}"
+                               FontFamily="{Binding ContentFontFamily}"
+                               FontSize="{Binding PrimaryFontSize}"
+                               FontWeight="{Binding PrimaryFontWeight}"
+                               Foreground="{Binding PrimaryBrush}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SecondaryLine}"
+                               FontFamily="{Binding ContentFontFamily}"
+                               FontSize="{Binding SecondaryFontSize}"
+                               Foreground="{Binding SecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,3,0,0"
+                               Visibility="{Binding SecondaryVisibility}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Subtle office status footer -->
+    <Border Grid.Row="2"
+            Background="{DynamicResource ChromeBarBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="10,4">
+      <DockPanel>
+        <TextBlock x:Name="TxtStatusRight"
+                   DockPanel.Dock="Right"
+                   Text="build: passing · 0 warnings"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                   FontSize="10.5"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   VerticalAlignment="Center" />
+        <TextBlock x:Name="TxtStatusLeft"
+                   Text="Ready"
+                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                   FontSize="10.5"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,0,10,0" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>
