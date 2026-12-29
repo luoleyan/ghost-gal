@@ -145,7 +145,7 @@ flowchart LR
 | **Layer 1 Steady Multi-Core CPU%** | **`1.05%`** | `< 2%` | Within Budget |
 | **WinRT OCR Latency (50 Samples)** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | Well Within Budget |
 | **Layer 1 GPU Readbacks / 2.5s Static Hold Extra OCR** | `0` readbacks / `0` extra triggers | `0` / `0` | Pass |
-| **Automated Build & Tests** | Debug & Release `0` warnings · Core `60/60` · OCR/Trans `8/8` · Win32/E2E `32/32` | `100/100` | Pass |
+| **Automated Build & Tests** | Debug & Release `0` warnings · Core `62/62` · OCR/Trans `9/9` · Win32/E2E `33/33` | `104/104` | Pass |
 
 > [!NOTE]
 > **Scope Honesty**: The latest M3 calibration above was measured against self-owned `GhostGal.TestDummy` and live Windows 11 WinRT OCR (see [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Stylized commercial Galgame raw OCR accuracy, downloaded external ONNX model inference memory curves, live paid cloud translation API calls, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing, and physical multi-monitor checks remain explicitly marked `NotExecuted`.

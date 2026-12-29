@@ -99,6 +99,47 @@ public sealed class OcrEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task OnnxModelManager_UnpinnedImportAndHtmlMirrorResponse_NeverFalseClaimsSha256Verified()
+    {
+        // Critical #1 RED repro:
+        // 1. Offline import WITHOUT expectedHashes must NOT claim Sha256Verified == true.
+        string modelsDir = Path.Combine(_tempDir, "models-unpinned");
+        string sourceDir = Path.Combine(_tempDir, "src-unpinned");
+        Directory.CreateDirectory(sourceDir);
+        File.WriteAllBytes(Path.Combine(sourceDir, OnnxModelManager.DetModelFileName), "det"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(sourceDir, OnnxModelManager.RecModelFileName), "rec"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(sourceDir, OnnxModelManager.DictFileName), "字\n"u8.ToArray());
+
+        var manager = new OnnxModelManager(modelsDir);
+        var unpinned = manager.ImportOfflineDirectory(sourceDir, expectedHashes: null);
+        Assert.True(unpinned.Succeeded, unpinned.Message);
+        var status = manager.GetStatus();
+        Assert.Equal(OnnxModelInstallState.Installed, status.State);
+        Assert.False(status.Sha256Verified);
+        Assert.DoesNotContain("SHA-256 已校验", status.Summary);
+
+        // 2. Mirror returning HTTP 200 text/html error page must be rejected!
+        string dlDir = Path.Combine(_tempDir, "models-html-dl");
+        var dlManager = new OnnxModelManager(dlDir);
+        using var fakeHttp = new HttpClient(new FakeHtmlMirrorHandler());
+        var dlRes = await dlManager.DownloadFromMirrorsAsync(progress: null, CancellationToken.None, fakeHttp);
+        Assert.False(dlRes.Succeeded);
+        Assert.Equal(OnnxModelInstallState.Missing, dlManager.GetStatus().State);
+    }
+
+    private sealed class FakeHtmlMirrorHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var resp = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html><body>404 Gateway Error</body></html>", System.Text.Encoding.UTF8, "text/html"),
+            };
+            return Task.FromResult(resp);
+        }
+    }
+
+    [Fact]
     public async Task OnnxOcrEngine_StaysUnloadedUntilNeeded_DegradesWhenMissing_AndIdleUnloadFiresCleanly()
     {
         string modelsDir = Path.Combine(_tempDir, "empty-models");

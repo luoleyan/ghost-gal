@@ -170,7 +170,7 @@ ghost-gal/
 | **Layer 1 稳态多核 CPU%** | **`1.05%`** | `< 2%` | 达标 |
 | **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
 | **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `60/60` · OCR/Trans `8/8` · Win32/E2E `32/32` | `100/100` | 通过 |
+| **自动化构建与测试** | Debug & Release `0` 警告 · Core `62/62` · OCR/Trans `9/9` · Win32/E2E `33/33` | `104/104` | 通过 |
 
 > [!NOTE]
 > **诚实范围声明**：上述最新 M3 指标基于自建测试替身 `GhostGal.TestDummy` 与实机 Windows 11 WinRT OCR 实测（详见 [M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实云端 API 付费调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。

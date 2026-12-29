@@ -116,7 +116,10 @@ public sealed class OnnxModelManager
                         return new OnnxModelStatus(OnnxModelInstallState.Corrupt, _modelsRootDir, manifest.ModelVariant, false, "ONNX 模型 SHA-256 校验失败，文件可能已损坏，请重新导入或下载。");
                     }
 
-                    return new OnnxModelStatus(OnnxModelInstallState.Installed, _modelsRootDir, manifest.ModelVariant, manifest.Sha256Verified, $"已安装 {manifest.ModelVariant}（SHA-256 已校验，按需懒加载）。");
+                    string statusText = manifest.Sha256Verified
+                        ? $"已安装 {manifest.ModelVariant}（已通过预期 SHA-256 校验，按需懒加载）。"
+                        : $"已安装 {manifest.ModelVariant}（仅记录本地哈希，未对照官方预期哈希校验，按需懒加载）。";
+                    return new OnnxModelStatus(OnnxModelInstallState.Installed, _modelsRootDir, manifest.ModelVariant, manifest.Sha256Verified, statusText);
                 }
             }
             catch
@@ -147,11 +150,23 @@ public sealed class OnnxModelManager
             return new OnnxImportResult(false, "目录缺少必要文件：需包含检测模型 (*det*.onnx)、识别模型 (*rec*.onnx) 与字典 (*dict*.txt / *keys*.txt)。");
         }
 
+        string detTmp = DetModelPath + ".tmp";
+        string recTmp = RecModelPath + ".tmp";
+        string dictTmp = DictPath + ".tmp";
+        string manifestTmp = Path.Combine(_modelsRootDir, ManifestFileName + ".tmp");
+
         try
         {
-            string detSha = ComputeFileSha256(srcDet);
-            string recSha = ComputeFileSha256(srcRec);
-            string dictSha = ComputeFileSha256(srcDict);
+            Directory.CreateDirectory(_modelsRootDir);
+
+            // Stage all 3 files to .tmp first, compute & verify SHA-256 from staged bytes before swapping into place.
+            File.Copy(srcDet, detTmp, overwrite: true);
+            File.Copy(srcRec, recTmp, overwrite: true);
+            File.Copy(srcDict, dictTmp, overwrite: true);
+
+            string detSha = ComputeFileSha256(detTmp);
+            string recSha = ComputeFileSha256(recTmp);
+            string dictSha = ComputeFileSha256(dictTmp);
 
             if (expectedHashes is not null)
             {
@@ -160,32 +175,37 @@ public sealed class OnnxModelManager
                 bool dictOk = string.Equals(dictSha, expectedHashes.DictSha256, StringComparison.OrdinalIgnoreCase);
                 if (!detOk || !recOk || !dictOk)
                 {
+                    CleanupTempFiles(detTmp, recTmp, dictTmp, manifestTmp);
                     return new OnnxImportResult(false, "离线模型 SHA-256 校验不匹配，已拒绝导入以防止模型损坏或篡改。");
                 }
             }
 
-            Directory.CreateDirectory(_modelsRootDir);
-            CopyAtomic(srcDet, DetModelPath);
-            CopyAtomic(srcRec, RecModelPath);
-            CopyAtomic(srcDict, DictPath);
-
+            bool verifiedAgainstExpected = expectedHashes is not null;
             var manifest = new InstalledManifest(
                 SchemaVersion: 1,
                 ModelVariant: modelVariant,
                 DetSha256: detSha,
                 RecSha256: recSha,
                 DictSha256: dictSha,
-                Sha256Verified: true,
+                Sha256Verified: verifiedAgainstExpected,
                 InstalledAtUtc: DateTimeOffset.UtcNow);
 
-            string manifestTmp = Path.Combine(_modelsRootDir, ManifestFileName + ".tmp");
             File.WriteAllText(manifestTmp, JsonSerializer.Serialize(manifest, JsonOptions), Encoding.UTF8);
+
+            // Commit staged triplet + manifest after all bytes and hashes succeeded.
+            File.Move(detTmp, DetModelPath, overwrite: true);
+            File.Move(recTmp, RecModelPath, overwrite: true);
+            File.Move(dictTmp, DictPath, overwrite: true);
             File.Move(manifestTmp, Path.Combine(_modelsRootDir, ManifestFileName), overwrite: true);
 
-            return new OnnxImportResult(true, $"离线模型导入成功（{modelVariant}，SHA-256 已记录校验）。");
+            string msg = verifiedAgainstExpected
+                ? $"离线模型导入成功（{modelVariant}，已通过预期 SHA-256 校验）。"
+                : $"离线模型导入成功（{modelVariant}，已记录本地哈希；未提供官方预期哈希对照）。";
+            return new OnnxImportResult(true, msg);
         }
         catch (Exception ex)
         {
+            CleanupTempFiles(detTmp, recTmp, dictTmp, manifestTmp);
             return new OnnxImportResult(false, PathSanitizer.SanitizeText($"离线模型导入失败: {ex.Message}"));
         }
     }
@@ -239,6 +259,12 @@ public sealed class OnnxModelManager
         {
             using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return false;
+            string? mediaType = resp.Content.Headers.ContentType?.MediaType;
+            if (!string.IsNullOrWhiteSpace(mediaType) &&
+                mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
             await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
             await src.CopyToAsync(dst, ct).ConfigureAwait(false);
@@ -267,11 +293,16 @@ public sealed class OnnxModelManager
         return null;
     }
 
-    private static void CopyAtomic(string src, string dest)
+    private static void CleanupTempFiles(params string[] paths)
     {
-        string tmp = dest + ".tmp";
-        File.Copy(src, tmp, overwrite: true);
-        File.Move(tmp, dest, overwrite: true);
+        foreach (string p in paths)
+        {
+            try
+            {
+                if (File.Exists(p)) File.Delete(p);
+            }
+            catch { }
+        }
     }
 
     public static string ComputeFileSha256(string filePath)

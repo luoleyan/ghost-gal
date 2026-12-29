@@ -301,6 +301,67 @@ public sealed class M3OcrAndTranslationCoreTests
         }
     }
 
+    [Fact]
+    public async Task TranslationCoordinator_CancelInFlightDuringCacheKeyWindow_NeverStartsUncancelledBackendCall()
+    {
+        // Important #4 RED repro:
+        // Enqueue a request whose cache-key hashing takes a few ms, then call CancelInFlight()
+        // while the worker is between the initial _latestSequenceId check and _inFlightCts assignment.
+        // Without re-checking generation inside _ctsLock, backend.TranslateAsync runs uncancelled!
+        var cfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.OpenAiCompatible,
+            UseContext = true,
+            ContextWindowSize = 8,
+            TimeoutMs = 5000,
+        };
+        string bigContext = new string('あ', 1_500_000);
+        IReadOnlyList<string> ctxList = [bigContext, bigContext];
+
+        int uncancelledStaleCalls = 0;
+        var backend = new DelayedStubBackend(async (req, ct) =>
+        {
+            // Give any racing CancelInFlight a moment; if ct was never cancelled, this stale request escaped!
+            try
+            {
+                await Task.Delay(80, ct);
+                Interlocked.Increment(ref uncancelledStaleCalls);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            return "STALE";
+        });
+
+        using var coord = new TranslationCoordinator(backend);
+        for (int i = 1; i <= 5; i++)
+        {
+            coord.Enqueue(new TranslationRequest(i, $"line-{i}", null, ctxList, cfg));
+            Thread.Sleep(5); // lands mid-SHA256 between initial check & _inFlightCts assignment
+            coord.CancelInFlight();
+            await Task.Delay(160); // quiet window: stale uncancelled backend call runs to completion!
+        }
+
+        Assert.Equal(0, Volatile.Read(ref uncancelledStaleCalls));
+    }
+
+    [Fact]
+    public void M2CustomHotkeysMigration_AppendsMissingM3ActionsAsUnboundWithoutOverwritingExisting()
+    {
+        // Important #5 RED repro: M2 CustomHotkeys (14 entries missing ToggleTextDisguise & PeekVisual)
+        // must preserve all 14 custom bindings and append the 2 M3 actions as unbound (VK=0).
+        var m2Custom = HotkeyPresets.GetPreset(HotkeyPresetKind.DefaultSafe)
+            .Where(b => b.Action != HotkeyAction.ToggleTextDisguise && b.Action != HotkeyAction.PeekVisual)
+            .ToList();
+        Assert.Equal(14, m2Custom.Count);
+
+        var migrated = HotkeyPresets.EnsureAllActionsPresent(m2Custom);
+        Assert.Equal(Enum.GetValues<HotkeyAction>().Length, migrated.Count);
+        Assert.Contains(migrated, b => b.Action == HotkeyAction.ToggleTextDisguise && b.VirtualKey == 0);
+        Assert.Contains(migrated, b => b.Action == HotkeyAction.PeekVisual && b.VirtualKey == 0);
+        Assert.Equal(m2Custom[0], migrated[0]);
+    }
+
     private sealed class DelayedStubBackend(Func<TranslationRequest, CancellationToken, Task<string>> handler) : ITranslationBackend
     {
         public Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct) => handler(request, ct);

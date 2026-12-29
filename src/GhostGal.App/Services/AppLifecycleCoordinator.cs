@@ -77,6 +77,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private AppSettings _currentSettings;
     private IReadOnlyList<HotkeyRegistrationResult> _lastHotkeyResults = [];
     private PreBossState? _preBossState;
+    private bool? _restoreClickThroughAfterBossPeek;
     private CancellationTokenSource? _ocrCts;
     private OverlayViewMode? _pendingModeAfterRoiCrop;
     private long _ocrInvocationCount;
@@ -232,6 +233,18 @@ public sealed class AppLifecycleCoordinator : IDisposable
         SettingsChanged?.Invoke(_currentSettings);
     }
 
+    public void ClearTranslationSecret(TranslationProviderId provider)
+    {
+        string? secretKey = TranslationSecretKeys.KeyForProvider(provider);
+        if (secretKey is null) return;
+        _secretStore.SetSecret(secretKey, null);
+        if (!_hasTranslationOverride && _currentSettings.EffectiveTranslationConfig.Provider == provider)
+        {
+            _translationCoordinator.UpdateBackend(_translationFactory.Create(_currentSettings.EffectiveTranslationConfig));
+        }
+        Log.Add("Info", $"Cleared DPAPI secret for translation provider {provider}.");
+    }
+
     public RestoreReport RecoverFromJournal()
     {
         var report = TargetWindowStower.RestoreFromJournal(_journalPath, _audio, taskbarController: _taskbar);
@@ -262,7 +275,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_currentSettings.ActiveHotkeyPreset == HotkeyPresetKind.Custom && _currentSettings.CustomHotkeys.Count > 0)
         {
-            return _currentSettings.CustomHotkeys;
+            return HotkeyPresets.EnsureAllActionsPresent(_currentSettings.CustomHotkeys);
         }
         return HotkeyPresets.GetPreset(_currentSettings.ActiveHotkeyPreset);
     }
@@ -496,21 +509,27 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _pendingModeAfterRoiCrop = null;
-        if (_peekController.IsPeeking)
+        var peekExit = _peekController.ExitPeek();
+        if (peekExit.WasPeeking)
         {
-            _peekController.AbortOnLifecycleInterrupt();
             _host.Chrome.UpdatePeekVisual(false);
         }
 
         var outgoing = SessionState.CurrentViewMode;
         var currentBounds = _host.GetWindowBounds();
-        if (currentBounds.HasValue)
+        // Never overwrite ModeBounds[TextDisguise] with expanded FullVisual Peek bounds!
+        if (currentBounds.HasValue && !peekExit.WasPeeking)
         {
             var updatedBounds = new Dictionary<OverlayViewMode, PixelRect>(_activeProfile.ModeBounds)
             {
                 [outgoing] = currentBounds.Value,
             };
             _activeProfile = _activeProfile with { ModeBounds = updatedBounds };
+        }
+
+        if (outgoing == OverlayViewMode.TextDisguise && mode != OverlayViewMode.TextDisguise)
+        {
+            Interlocked.Increment(ref _lifecycleEpoch);
         }
 
         SessionState.SetViewMode(mode);
@@ -614,6 +633,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             return false;
         }
 
+        Interlocked.Increment(ref _lifecycleEpoch);
+        CancelInFlightOcr();
         _roiSampler.Disable();
         _host.SetDisplaySurfaceMode(showDisguise: false);
         _host.Renderer.SetCropRect(null);
@@ -855,7 +876,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
     private void OnStableRoiCaptured(RoiFrameBitmap dialogueBmp, RoiFrameBitmap? speakerBmp)
     {
-        if (_disposed || SessionState.CurrentViewMode != OverlayViewMode.TextDisguise || SessionState.RunState != OverlayRunState.AttachedActive)
+        if (_disposed ||
+            SessionState.CurrentViewMode != OverlayViewMode.TextDisguise ||
+            SessionState.RunState != OverlayRunState.AttachedActive ||
+            _peekController.IsPeeking)
         {
             return;
         }
@@ -863,30 +887,44 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var profile = _activeProfile;
         if (profile is null) return;
 
-        CancellationTokenSource cts;
+        long myEpoch = Volatile.Read(ref _lifecycleEpoch);
+        var cts = new CancellationTokenSource();
         lock (_ocrLock)
         {
+            // Only cancel & detach previous CTS; each task owns & disposes its own CTS in finally to avoid cross-thread ObjectDisposedException.
             try { _ocrCts?.Cancel(); } catch { }
-            try { _ocrCts?.Dispose(); } catch { }
-            _ocrCts = new CancellationTokenSource();
-            cts = _ocrCts;
+            _ocrCts = cts;
         }
 
-        _ = Task.Run(() => RunOcrAndTranslateAsync(dialogueBmp, speakerBmp, profile, cts.Token));
+        _ = Task.Run(() => RunOcrAndTranslateAsync(dialogueBmp, speakerBmp, profile, myEpoch, cts));
     }
+
+    private bool IsOcrPipelineStillCurrent(long expectedEpoch, CancellationToken ct) =>
+        !_disposed &&
+        !ct.IsCancellationRequested &&
+        Volatile.Read(ref _lifecycleEpoch) == expectedEpoch &&
+        SessionState.CurrentViewMode == OverlayViewMode.TextDisguise &&
+        SessionState.RunState == OverlayRunState.AttachedActive &&
+        !_peekController.IsPeeking;
 
     private async Task RunOcrAndTranslateAsync(
         RoiFrameBitmap dialogueBmp,
         RoiFrameBitmap? speakerBmp,
         GameProfile profile,
-        CancellationToken ct)
+        long expectedEpoch,
+        CancellationTokenSource cts)
     {
+        var ct = cts.Token;
         try
         {
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
             IOcrEngine engine = _ocrEngineOverride
                 ?? (profile.OcrEnginePreference == OcrEnginePreference.OnnxPpOcr ? _onnxOcr : _winRtOcr);
 
             var dlgRes = await engine.RecognizeAsync(dialogueBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+
             Interlocked.Increment(ref _ocrInvocationCount);
 
             if (!dlgRes.Succeeded)
@@ -894,7 +932,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 string warnMsg = dlgRes.Warning ?? "OCR 识别失败";
                 _ = _dispatcher.BeginInvoke(() =>
                 {
-                    if (_disposed) return;
+                    if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
                     SetWarning("ocr", warnMsg);
                     if (_host is not null && _host.IsShowingDisguise)
                     {
@@ -914,11 +952,14 @@ public sealed class AppLifecycleCoordinator : IDisposable
             if (speakerBmp is not null)
             {
                 var spkRes = await engine.RecognizeAsync(speakerBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+                if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
                 if (spkRes.Succeeded && !string.IsNullOrWhiteSpace(spkRes.Text))
                 {
                     speakerText = spkRes.Text;
                 }
             }
+
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
 
             var stabilized = _stabilizer.Process(dlgRes.Text, speakerText, _clock.ElapsedMilliseconds);
             if (stabilized is null) return;
@@ -926,6 +967,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             var tConfig = _currentSettings.EffectiveTranslationConfig;
             bool shouldTranslate = profile.TranslationMode != TranslationMode.OriginalOnly &&
                                    (_hasTranslationOverride || tConfig.Provider != TranslationProviderId.None);
+
+            if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
 
             var entry = _dialogueHistory.UpsertLatest(
                 stabilized,
@@ -937,7 +980,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
             _ = _dispatcher.BeginInvoke(() =>
             {
-                if (_disposed) return;
+                if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
                 ClearWarning("ocr");
                 if (_host is not null && _host.IsShowingDisguise)
                 {
@@ -950,7 +993,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 DialogueUpdated?.Invoke(entry);
             });
 
-            if (shouldTranslate)
+            if (shouldTranslate && IsOcrPipelineStillCurrent(expectedEpoch, ct))
             {
                 var context = tConfig.UseContext
                     ? _dialogueHistory.GetRecentSourceContext(tConfig.ContextWindowSize, excludeSequenceId: entry.SequenceId)
@@ -969,6 +1012,17 @@ public sealed class AppLifecycleCoordinator : IDisposable
         catch (Exception ex)
         {
             Log.Add("Warn", $"OCR pipeline exception: {ex.Message}");
+        }
+        finally
+        {
+            lock (_ocrLock)
+            {
+                if (ReferenceEquals(_ocrCts, cts))
+                {
+                    _ocrCts = null;
+                }
+            }
+            try { cts.Dispose(); } catch { }
         }
     }
 
@@ -1011,7 +1065,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
         lock (_ocrLock)
         {
             try { _ocrCts?.Cancel(); } catch { }
-            try { _ocrCts?.Dispose(); } catch { }
             _ocrCts = null;
         }
     }
@@ -1141,8 +1194,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_attachedTarget is null || !SessionState.TryEnterBossHidden()) return false;
         Interlocked.Increment(ref _lifecycleEpoch);
 
-        // Spec Section 3.2: immediately abort PeekVisual, stop ROI diff/OCR, cancel in-flight translations, schedule ONNX unload!
-        _peekController.AbortOnLifecycleInterrupt();
+        // Spec Section 3.2: immediately abort PeekVisual (preserving pre-Peek lock for restore),
+        // stop ROI diff/OCR, cancel in-flight translations, schedule ONNX unload!
+        var peekExit = _peekController.ExitPeek();
+        _restoreClickThroughAfterBossPeek = peekExit.WasPeeking ? peekExit.RestoreClickThrough : null;
         _host?.Chrome.UpdatePeekVisual(false);
         _roiSampler.Disable();
         CancelInFlightOcr();
@@ -1240,8 +1295,17 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             _onnxOcr.CancelIdleUnload();
             _host.SetDisplaySurfaceMode(showDisguise: true);
+            if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
+            }
+            if (_restoreClickThroughAfterBossPeek is { } restoreCt)
+            {
+                SetClickThrough(restoreCt);
+            }
             _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
         }
+        _restoreClickThroughAfterBossPeek = null;
 
         _topmostGuard.ResetBackoff();
         _host?.SetVisible(true);
@@ -1293,14 +1357,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
         RestoreReport report;
         try
         {
-            _peekController.AbortOnLifecycleInterrupt();
+            var peekExit = _peekController.ExitPeek();
+            _restoreClickThroughAfterBossPeek = null;
             _pendingModeAfterRoiCrop = null;
             _roiSampler.Disable();
             CancelInFlightOcr();
             _translationCoordinator.CancelInFlight();
             _onnxOcr.ScheduleIdleUnload();
 
-            if (_host is not null && _activeProfile is not null)
+            if (_host is not null && _activeProfile is not null && !peekExit.WasPeeking)
             {
                 var bounds = _host.GetWindowBounds();
                 if (bounds.HasValue)

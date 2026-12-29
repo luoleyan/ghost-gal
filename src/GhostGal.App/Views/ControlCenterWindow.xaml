@@ -609,7 +609,7 @@
                   </Grid.RowDefinitions>
 
                   <TextBlock Grid.Row="0" Grid.Column="0" Text="Endpoint URL" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                  <TextBox x:Name="TxtEndpointUrl" Grid.Row="0" Grid.Column="1" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" Margin="0,0,0,6" />
+                  <TextBox x:Name="TxtEndpointUrl" Grid.Row="0" Grid.Column="1" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" Margin="0,0,0,6" TextChanged="OnTranslationFieldEdited" />
 
                   <TextBlock Grid.Row="1" Grid.Column="0" Text="Model / 提示词" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                   <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">
@@ -618,8 +618,8 @@
                       <ColumnDefinition Width="8" />
                       <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="TxtModelId" Grid.Column="0" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" />
-                    <TextBox x:Name="TxtPromptVersion" Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="PromptVersion（参与缓存键隔离）" />
+                    <TextBox x:Name="TxtModelId" Grid.Column="0" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" TextChanged="OnTranslationFieldEdited" />
+                    <TextBox x:Name="TxtPromptVersion" Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="PromptVersion（参与缓存键隔离）" TextChanged="OnTranslationFieldEdited" />
                   </Grid>
 
                   <TextBlock Grid.Row="2" Grid.Column="0" Text="源 / 目标语言" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
@@ -633,9 +633,9 @@
                       <ColumnDefinition Width="8" />
                       <ColumnDefinition Width="120" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="TxtSourceLang" Grid.Column="0" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="源语言代码（如 ja / en / auto）" />
-                    <TextBox x:Name="TxtTargetLang" Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="目标语言代码（如 zh-CN）" />
-                    <CheckBox x:Name="ChkUseContext" Grid.Column="4" Content="携带上下文" Style="{StaticResource GhostToggleSwitchStyle}" />
+                    <TextBox x:Name="TxtSourceLang" Grid.Column="0" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="源语言代码（如 ja / en / auto）" TextChanged="OnTranslationFieldEdited" />
+                    <TextBox x:Name="TxtTargetLang" Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="目标语言代码（如 zh-CN）" TextChanged="OnTranslationFieldEdited" />
+                    <CheckBox x:Name="ChkUseContext" Grid.Column="4" Content="携带上下文" Style="{StaticResource GhostToggleSwitchStyle}" Checked="OnTranslationContextToggleChanged" Unchecked="OnTranslationContextToggleChanged" />
                     <DockPanel Grid.Column="6" VerticalAlignment="Center">
                       <TextBlock x:Name="TxtContextWindowValue" DockPanel.Dock="Right" Text="3句" Width="28" TextAlignment="Right" FontFamily="Consolas" FontSize="11.5" />
                       <Slider x:Name="SliderContextWindow" Minimum="0" Maximum="8" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnContextWindowChanged" />

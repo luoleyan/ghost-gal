@@ -9,7 +9,9 @@ namespace GhostGal.Core.Translation;
 /// </summary>
 public sealed class TranslationCoordinator : IDisposable
 {
-    private readonly Channel<TranslationRequest> _channel;
+    private sealed record QueuedTranslation(long Generation, TranslationRequest Request);
+
+    private readonly Channel<QueuedTranslation> _channel;
     private readonly LruTranslationCache _cache;
     private readonly object _ctsLock = new();
     private readonly CancellationTokenSource _shutdownCts = new();
@@ -17,7 +19,7 @@ public sealed class TranslationCoordinator : IDisposable
 
     private ITranslationBackend _backend;
     private CancellationTokenSource? _inFlightCts;
-    private long _latestSequenceId;
+    private long _generation;
     private bool _disposed;
 
     public event Action<TranslationOutcome>? Completed;
@@ -26,7 +28,7 @@ public sealed class TranslationCoordinator : IDisposable
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _cache = new LruTranslationCache(cacheCapacity);
-        _channel = Channel.CreateBounded<TranslationRequest>(new BoundedChannelOptions(1)
+        _channel = Channel.CreateBounded<QueuedTranslation>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
@@ -47,15 +49,22 @@ public sealed class TranslationCoordinator : IDisposable
     {
         if (_disposed) return;
 
-        Interlocked.Exchange(ref _latestSequenceId, request.SequenceId);
-        CancelInFlightInternal();
-        _channel.Writer.TryWrite(request);
+        long gen;
+        lock (_ctsLock)
+        {
+            gen = Interlocked.Increment(ref _generation);
+            try { _inFlightCts?.Cancel(); } catch { }
+        }
+        _channel.Writer.TryWrite(new QueuedTranslation(gen, request));
     }
 
     public void CancelInFlight()
     {
-        Interlocked.Increment(ref _latestSequenceId);
-        CancelInFlightInternal();
+        lock (_ctsLock)
+        {
+            Interlocked.Increment(ref _generation);
+            try { _inFlightCts?.Cancel(); } catch { }
+        }
         while (_channel.Reader.TryRead(out _)) { }
     }
 
@@ -73,9 +82,9 @@ public sealed class TranslationCoordinator : IDisposable
         {
             while (await _channel.Reader.WaitToReadAsync(_shutdownCts.Token).ConfigureAwait(false))
             {
-                while (_channel.Reader.TryRead(out var request))
+                while (_channel.Reader.TryRead(out var item))
                 {
-                    await ProcessSingleAsync(request).ConfigureAwait(false);
+                    await ProcessSingleAsync(item).ConfigureAwait(false);
                 }
             }
         }
@@ -84,9 +93,10 @@ public sealed class TranslationCoordinator : IDisposable
         }
     }
 
-    private async Task ProcessSingleAsync(TranslationRequest request)
+    private async Task ProcessSingleAsync(QueuedTranslation item)
     {
-        if (Volatile.Read(ref _latestSequenceId) != request.SequenceId)
+        var request = item.Request;
+        if (Volatile.Read(ref _generation) != item.Generation)
         {
             return;
         }
@@ -104,7 +114,7 @@ public sealed class TranslationCoordinator : IDisposable
 
         if (_cache.TryGet(cacheKey, out string cached))
         {
-            if (Volatile.Read(ref _latestSequenceId) == request.SequenceId)
+            if (Volatile.Read(ref _generation) == item.Generation)
             {
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, cached, Succeeded: true, FromCache: true, ElapsedMs: 0, ErrorMessage: null));
@@ -116,6 +126,12 @@ public sealed class TranslationCoordinator : IDisposable
         linkedCts.CancelAfter(cfg.TimeoutMs);
         lock (_ctsLock)
         {
+            // Close the race window: if Enqueue/CancelInFlight/Dispose arrived during cache-key computation,
+            // bail out BEFORE invoking backend.TranslateAsync!
+            if (_disposed || Volatile.Read(ref _generation) != item.Generation)
+            {
+                return;
+            }
             _inFlightCts = linkedCts;
         }
 
@@ -131,7 +147,7 @@ public sealed class TranslationCoordinator : IDisposable
                 _cache.Put(cacheKey, translated);
             }
 
-            if (Volatile.Read(ref _latestSequenceId) == request.SequenceId && !linkedCts.IsCancellationRequested)
+            if (Volatile.Read(ref _generation) == item.Generation && !linkedCts.IsCancellationRequested)
             {
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, translated, Succeeded: true, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: null));
@@ -144,7 +160,7 @@ public sealed class TranslationCoordinator : IDisposable
         catch (Exception ex)
         {
             sw.Stop();
-            if (Volatile.Read(ref _latestSequenceId) == request.SequenceId)
+            if (Volatile.Read(ref _generation) == item.Generation)
             {
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, null, Succeeded: false, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: ex.Message));
@@ -167,7 +183,11 @@ public sealed class TranslationCoordinator : IDisposable
         if (_disposed) return;
         _disposed = true;
         _channel.Writer.TryComplete();
-        CancelInFlightInternal();
+        lock (_ctsLock)
+        {
+            Interlocked.Increment(ref _generation);
+            try { _inFlightCts?.Cancel(); } catch { }
+        }
         try { _shutdownCts.Cancel(); } catch { }
         try { _workerTask.Wait(TimeSpan.FromSeconds(2)); } catch { }
         _shutdownCts.Dispose();

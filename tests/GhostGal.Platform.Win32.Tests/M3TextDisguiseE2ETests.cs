@@ -186,10 +186,10 @@ public sealed class M3TextDisguiseE2ETests : IDisposable
                         await Task.Delay(40);
                     }
 
-                    // Configure ROI on the static bottom ADV dialogue card & enter TextDisguise!
+                    // Configure ROI strictly inside the static bottom ADV dialogue card (accounting for DPI titlebar/borders)!
                     coordinator.UpdateActiveProfile(p => p with
                     {
-                        DialogueRoi = new NormalizedRect(0.04, 0.72, 0.92, 0.25),
+                        DialogueRoi = new NormalizedRect(0.07, 0.75, 0.86, 0.19),
                         OcrLanguage = OcrLanguage.ZhHans,
                         OcrEnginePreference = OcrEnginePreference.WinRtBuiltIn,
                         TranslationMode = TranslationMode.Bilingual,
@@ -384,6 +384,219 @@ public sealed class M3TextDisguiseE2ETests : IDisposable
         Console.WriteLine($"WINRT_OCR_50_SAMPLES: Avg={avg:F1}ms, P50={p50}ms, P95={p95}ms, Max={max}ms");
 
         Assert.True(p95 < 150, $"Expected WinRT OCR 50-sample P95 < 150ms, got {p95}ms (P50={p50}ms, Max={max}ms).");
+    }
+
+    private sealed class GatedTestOcrEngine : IOcrEngine
+    {
+        public string Name => "GatedTestOcr";
+        public TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string> ReleaseWithText { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool BlockOnNextCall { get; set; }
+        public string InstantText { get; set; } = "初始句子";
+
+        public void ResetGate()
+        {
+            Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ReleaseWithText = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public async Task<OcrRecognitionResult> RecognizeAsync(RoiFrameBitmap bitmap, OcrLanguage language, CancellationToken ct)
+        {
+            if (BlockOnNextCall)
+            {
+                BlockOnNextCall = false;
+                Entered.TrySetResult();
+                // Intentionally ignore ct to simulate WinRT OCR returning just as Boss Key cancels _ocrCts!
+                string text = await ReleaseWithText.Task.ConfigureAwait(false);
+                return new OcrRecognitionResult(true, text, 10, Name);
+            }
+            return new OcrRecognitionResult(true, InstantText, 5, Name);
+        }
+    }
+
+    [Fact]
+    public async Task ProReviewFixes_PostCancelOcrRace_PeekBossBoundsLock_ControlCenterDraftAndClearKey_AndMultiClickPeek()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-m3fix.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-m3fix.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-m3fix.json");
+        string secretsPath = Path.Combine(_tempDir, "secrets-m3fix.bin");
+        using var target = TestDummyHandle.Start(_tempDir, "--dialogue-script --width 800 --height 520", "M3Fix");
+        var gatedOcr = new GatedTestOcrEngine { BlockOnNextCall = true };
+        var mockTranslator = new ControlledTranslationBackend { DelayMs = 4000 };
+
+        Exception? staException = null;
+        var done = new ManualResetEventSlim(false);
+
+        var staThread = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            disp.InvokeAsync(async () =>
+            {
+                try
+                {
+                    var secretStore = new DpapiSecretStore(secretsPath);
+                    secretStore.SetSecret(TranslationSecretKeys.OpenAiApiKey, "sk-openai-keep");
+                    secretStore.SetSecret(TranslationSecretKeys.DeepLApiKey, "dl-deepl-clear:fx");
+
+                    using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+                    using var coordinator = new AppLifecycleCoordinator(
+                        journalPath,
+                        new WasapiProcessAudioController(),
+                        ShellTaskbarTabController.Instance,
+                        profilePath,
+                        settingsPath,
+                        secretStore,
+                        ocrEngineOverride: gatedOcr,
+                        translationBackendOverride: mockTranslator);
+
+                    // Save OpenAiCompatible as persisted provider.
+                    coordinator.UpdateTranslationConfig(
+                        TranslationProviderConfig.CreateDefault() with
+                        {
+                            Provider = TranslationProviderId.OpenAiCompatible,
+                            EndpointUrl = "https://api.openai.com/v1/chat/completions",
+                            ModelId = "gpt-4o-mini",
+                        });
+
+                    var cand = new CandidateWindowInfo(
+                        target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M3Fix", target.ClassName,
+                        TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+                    Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+
+                    var dlInit = DateTime.UtcNow.AddSeconds(3);
+                    while (DateTime.UtcNow < dlInit && host.Renderer.PresentCount < 2)
+                    {
+                        await Task.Delay(40);
+                    }
+
+                    // Set distinct FullVisual (640x420) vs TextDisguise (480x180) bounds!
+                    var fullBounds = new PixelRect(160, 160, 800, 580);
+                    var disguiseBounds = new PixelRect(200, 220, 680, 400); // 480x180
+                    coordinator.UpdateActiveProfile(p => p with
+                    {
+                        DialogueRoi = new NormalizedRect(0.07, 0.75, 0.86, 0.19),
+                        TranslationMode = TranslationMode.Bilingual,
+                        PeekAutoReturnOnClick = true,
+                        ModeBounds = new Dictionary<OverlayViewMode, PixelRect>
+                        {
+                            [OverlayViewMode.FullVisual] = fullBounds,
+                            [OverlayViewMode.TextDisguise] = disguiseBounds,
+                        },
+                    });
+
+                    // --- Important #2: Post-cancellation OCR completion MUST NOT mutate history or enqueue HTTP translation! ---
+                    Assert.True(coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise));
+                    await gatedOcr.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
+
+                    Assert.True(coordinator.EnterBossHidden());
+                    gatedOcr.ReleaseWithText.TrySetResult("幽灵泄露句子");
+                    await Task.Delay(200);
+
+                    Assert.Empty(coordinator.DialogueHistory.Snapshot());
+                    Assert.Equal(0, mockTranslator.CallCount);
+
+                    Assert.True(await coordinator.ExitBossHiddenAsync());
+
+                    // --- Important #7 (RF#5): Active slow translation is actually cancelled by Boss Key! ---
+                    gatedOcr.InstantText = "触发慢速翻译的句子";
+                    coordinator.ExecuteGameAction(GameActionType.Next);
+                    var dlStartTrans = DateTime.UtcNow.AddSeconds(4);
+                    while (DateTime.UtcNow < dlStartTrans && mockTranslator.CallCount == 0)
+                    {
+                        await Task.Delay(40);
+                    }
+                    Assert.True(mockTranslator.CallCount >= 1, "Expected slow translation to start before Boss Key.");
+
+                    // --- Important #3 + #7: Enter PeekVisual from locked TextDisguise, click -> Boss Key INSIDE 150ms auto-return window! ---
+                    coordinator.SetClickThrough(true);
+                    Assert.True(coordinator.TogglePeekVisual());
+                    Assert.True(coordinator.IsPeekingVisual);
+                    Assert.False(coordinator.SessionState.ClickThroughEnabled);
+                    Assert.True(host.GetWindowBounds()!.Value.Height >= 350);
+
+                    coordinator.ForwardStageLeftClick(new PixelPoint(host.StageSize.Width / 2, host.StageSize.Height / 2));
+                    Assert.True(coordinator.EnterBossHidden()); // Fires INSIDE 150ms auto-return window!
+                    await Task.Delay(320); // Wait past 150ms timer!
+
+                    Assert.Equal(OverlayRunState.BossHidden, coordinator.SessionState.RunState);
+                    Assert.False(coordinator.IsPeekingVisual);
+                    Assert.False(coordinator.IsRoiSamplerActive);
+                    Assert.False(TargetWindowInspector.IsWindowVisibleNative(host.TopHwnd));
+                    Assert.True(mockTranslator.CancelledCount >= 1, "In-flight slow translation was not cancelled by Boss Key.");
+
+                    // Resuming from BossHidden after mid-Peek abort MUST restore TextDisguise bounds (180px) AND ClickThrough=true!
+                    Assert.True(await coordinator.ExitBossHiddenAsync());
+                    Assert.Equal(OverlayViewMode.TextDisguise, coordinator.CurrentViewMode);
+                    Assert.True(host.IsShowingDisguise);
+                    Assert.True(coordinator.SessionState.ClickThroughEnabled, "Pre-Peek ClickThrough lock was lost after Boss Key.");
+                    Assert.True(host.GetWindowBounds()!.Value.Height <= 220,
+                        $"Expected TextDisguise height (~180px) after Boss Key mid-Peek, got {host.GetWindowBounds()!.Value.Height}px.");
+                    Assert.True(coordinator.ActiveProfile!.ModeBounds[OverlayViewMode.TextDisguise].Height <= 220);
+
+                    // --- Important #7 (RF#5): PeekAutoReturnOnClick == false allows multiple clicks without auto-returning! ---
+                    coordinator.SetClickThrough(false);
+                    coordinator.UpdateActiveProfile(p => p with { PeekAutoReturnOnClick = false });
+                    Assert.True(coordinator.TogglePeekVisual());
+                    int clicksBefore = target.ReadInputLog().Clicks.Count;
+                    coordinator.ForwardStageLeftClick(new PixelPoint(host.StageSize.Width / 2, host.StageSize.Height / 2));
+                    await Task.Delay(260);
+                    Assert.True(coordinator.IsPeekingVisual, "PeekAutoReturnOnClick=false should NOT auto-return after click 1.");
+                    coordinator.ForwardStageLeftClick(new PixelPoint(host.StageSize.Width / 2, host.StageSize.Height / 2));
+                    await Task.Delay(200);
+                    Assert.True(coordinator.IsPeekingVisual, "PeekAutoReturnOnClick=false should stay open across click 2.");
+                    Assert.True(target.ReadInputLog().Clicks.Count >= clicksBefore + 2);
+
+                    // Switching directly to FullVisual while peeking MUST NOT overwrite ModeBounds[TextDisguise] with FullVisual bounds!
+                    Assert.True(coordinator.TrySwitchViewMode(OverlayViewMode.FullVisual));
+                    Assert.True(coordinator.ActiveProfile!.ModeBounds[OverlayViewMode.TextDisguise].Height <= 220,
+                        $"Switching mode while peeking corrupted ModeBounds[TextDisguise] height to {coordinator.ActiveProfile!.ModeBounds[OverlayViewMode.TextDisguise].Height}.");
+
+                    // --- Important #6: ControlCenter unsaved translation draft survives unrelated RefreshAll & ClearApiKey doesn't mutate saved provider! ---
+                    var cc = new ControlCenterWindow(coordinator);
+                    cc.Show();
+                    if (cc.FindName("MainTabs") is System.Windows.Controls.TabControl tabs) tabs.SelectedIndex = 3;
+                    var radDeepL = (System.Windows.Controls.RadioButton)cc.FindName("RadProvDeepL")!;
+                    var txtUrl = (System.Windows.Controls.TextBox)cc.FindName("TxtEndpointUrl")!;
+                    var btnClear = (System.Windows.Controls.Button)cc.FindName("BtnClearApiKey")!;
+
+                    radDeepL.IsChecked = true;
+                    txtUrl.Text = "https://custom-unsaved.example/v2/translate";
+                    // Trigger unrelated RefreshAll via WarningChanged!
+                    coordinator.SetWarning("probe", "unrelated warning");
+                    await Task.Delay(80);
+                    Assert.Equal("https://custom-unsaved.example/v2/translate", txtUrl.Text);
+
+                    // Clicking ClearApiKey for DeepL must clear DeepL secret ONLY and keep persisted Provider == OpenAiCompatible!
+                    btnClear.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    await Task.Delay(80);
+                    Assert.Equal(TranslationProviderId.OpenAiCompatible, coordinator.CurrentSettings.EffectiveTranslationConfig.Provider);
+                    Assert.False(secretStore.HasSecret(TranslationSecretKeys.DeepLApiKey));
+                    Assert.True(secretStore.HasSecret(TranslationSecretKeys.OpenAiApiKey));
+                    cc.Close();
+
+                    Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+                finally
+                {
+                    disp.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
+                    done.Set();
+                }
+            });
+
+            System.Windows.Threading.Dispatcher.Run();
+        });
+
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(35)), "Pro review fixes STA E2E test timed out.");
+        staThread.Join(3000);
+        if (staException is not null) throw new Exception("Pro review fixes E2E test failed", staException);
+        await Task.CompletedTask;
     }
 
     private static RoiFrameBitmap RenderAdvDialogueBitmap(string text)

@@ -44,6 +44,7 @@ public partial class ControlCenterWindow : Window
     private GameActionType? _recordingGameAction;
     private CancellationTokenSource? _onnxDownloadCts;
     private bool _hasUnsavedDuplicateDraft;
+    private bool _hasUnsavedTranslationDraft;
     private bool _pendingSliderSave;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
@@ -787,21 +788,24 @@ public partial class ControlCenterWindow : Window
         RadTransBilingual.IsEnabled = attached;
 
         var cfg = _coordinator.CurrentSettings.EffectiveTranslationConfig;
-        RadProvNone.IsChecked = cfg.Provider == TranslationProviderId.None;
-        RadProvOpenAi.IsChecked = cfg.Provider == TranslationProviderId.OpenAiCompatible;
-        RadProvDeepL.IsChecked = cfg.Provider == TranslationProviderId.DeepL;
-        RadProvOllama.IsChecked = cfg.Provider == TranslationProviderId.Ollama;
+        if (!_hasUnsavedTranslationDraft)
+        {
+            RadProvNone.IsChecked = cfg.Provider == TranslationProviderId.None;
+            RadProvOpenAi.IsChecked = cfg.Provider == TranslationProviderId.OpenAiCompatible;
+            RadProvDeepL.IsChecked = cfg.Provider == TranslationProviderId.DeepL;
+            RadProvOllama.IsChecked = cfg.Provider == TranslationProviderId.Ollama;
 
-        if (!TxtEndpointUrl.IsKeyboardFocused) TxtEndpointUrl.Text = cfg.EndpointUrl;
-        if (!TxtModelId.IsKeyboardFocused) TxtModelId.Text = cfg.ModelId;
-        if (!TxtPromptVersion.IsKeyboardFocused) TxtPromptVersion.Text = cfg.PromptVersion;
-        if (!TxtSourceLang.IsKeyboardFocused) TxtSourceLang.Text = cfg.SourceLang;
-        if (!TxtTargetLang.IsKeyboardFocused) TxtTargetLang.Text = cfg.TargetLang;
-        ChkUseContext.IsChecked = cfg.UseContext;
-        SliderContextWindow.Value = cfg.ContextWindowSize;
-        TxtContextWindowValue.Text = $"{cfg.ContextWindowSize}句";
+            TxtEndpointUrl.Text = cfg.EndpointUrl;
+            TxtModelId.Text = cfg.ModelId;
+            TxtPromptVersion.Text = cfg.PromptVersion;
+            TxtSourceLang.Text = cfg.SourceLang;
+            TxtTargetLang.Text = cfg.TargetLang;
+            ChkUseContext.IsChecked = cfg.UseContext;
+            SliderContextWindow.Value = cfg.ContextWindowSize;
+            TxtContextWindowValue.Text = $"{cfg.ContextWindowSize}句";
+        }
 
-        UpdateSecretStatusDisplay(cfg.Provider);
+        UpdateSecretStatusDisplay(_hasUnsavedTranslationDraft ? GetSelectedTranslationProvider() : cfg.Provider);
     }
 
     private void UpdateSecretStatusDisplay(TranslationProviderId provider)
@@ -915,9 +919,20 @@ public partial class ControlCenterWindow : Window
         _coordinator.UpdateActiveProfile(p => p with { TranslationMode = mode });
     }
 
+    private void OnTranslationFieldEdited(object sender, TextChangedEventArgs e)
+    {
+        if (!_suppressControlEvents) _hasUnsavedTranslationDraft = true;
+    }
+
+    private void OnTranslationContextToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_suppressControlEvents) _hasUnsavedTranslationDraft = true;
+    }
+
     private void OnTranslationProviderSelectionChanged(object sender, RoutedEventArgs e)
     {
         if (_suppressControlEvents || TxtEndpointUrl is null || TxtModelId is null) return;
+        _hasUnsavedTranslationDraft = true;
         var prov = GetSelectedTranslationProvider();
         UpdateSecretStatusDisplay(prov);
 
@@ -961,10 +976,12 @@ public partial class ControlCenterWindow : Window
     {
         if (TxtContextWindowValue is null) return;
         TxtContextWindowValue.Text = $"{(int)Math.Round(e.NewValue)}句";
+        if (!_suppressControlEvents) _hasUnsavedTranslationDraft = true;
     }
 
     private void OnSaveTranslationClick(object sender, RoutedEventArgs e)
     {
+        _hasUnsavedTranslationDraft = false;
         var prov = GetSelectedTranslationProvider();
         var cur = _coordinator.CurrentSettings.EffectiveTranslationConfig;
         var next = new TranslationProviderConfig(
@@ -990,11 +1007,10 @@ public partial class ControlCenterWindow : Window
     private void OnClearApiKeyClick(object sender, RoutedEventArgs e)
     {
         var prov = GetSelectedTranslationProvider();
-        var cur = _coordinator.CurrentSettings.EffectiveTranslationConfig;
-        _coordinator.UpdateTranslationConfig(cur with { Provider = prov }, newApiKey: null, clearApiKey: true);
+        _coordinator.ClearTranslationSecret(prov);
         PwdApiKey.Clear();
-        TxtFooter.Text = "已清除当前后端的 DPAPI 加密密钥。";
-        RefreshAll();
+        TxtFooter.Text = $"已清除 {prov} 的 DPAPI 加密密钥（未改动已保存的翻译后端配置）。";
+        UpdateSecretStatusDisplay(prov);
     }
 
     private static string FormatGameAction(GameActionType action) =>

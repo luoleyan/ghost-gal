@@ -133,6 +133,33 @@ public static class HotkeyPresets
                 new(HotkeyAction.PeekVisual, CtrlAlt, 0x50 /* P */),
             ],
         };
+
+    /// <summary>
+    /// Migrates older CustomHotkeys lists (e.g., M2 14-action profiles) by preserving all existing
+    /// bindings in order and appending any newly added HotkeyAction values as unbound (VK=0).
+    /// </summary>
+    public static IReadOnlyList<HotkeyBinding> EnsureAllActionsPresent(IReadOnlyList<HotkeyBinding> bindings)
+    {
+        var list = new List<HotkeyBinding>(bindings.Count + 4);
+        var seen = new HashSet<HotkeyAction>();
+        foreach (var b in bindings)
+        {
+            if (seen.Add(b.Action))
+            {
+                list.Add(b);
+            }
+        }
+
+        foreach (var action in Enum.GetValues<HotkeyAction>())
+        {
+            if (seen.Add(action))
+            {
+                list.Add(new HotkeyBinding(action, HotkeyModifiers.None, 0));
+            }
+        }
+
+        return list;
+    }
 }
 
 public static class HotkeyFormatter
