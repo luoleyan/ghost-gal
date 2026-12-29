@@ -8,7 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **M3 Text Disguise OCR, Async Translation & Peek Visual (`feat/m3-ocr-translate-disguise`)**：
+- **应用品牌图标体系与零常驻开销 Fluent 交互动效 (`feat/brand-icon-fluent-motion`)**：
+  - 品牌图标「灵境幻窗」（`docs/assets/ghostgal-icon.svg` & `src/GhostGal.App/Assets/ghostgal.ico`）：含 `16–256px` 8 档超采样多分辨率 `.ico`（16/24px 托盘小尺寸独立高对比度优化），嵌入可执行文件 `<ApplicationIcon>`、窗口标题栏与任务栏；同步更新明暗主题 `docs/assets/hero-dark.svg` / `hero-light.svg`。
+  - 状态感知动态系统托盘图标（`AppIconFactory` + `TrayIconService`）：自动在待机（`Standby`）、投影中（`Attached` 翡翠角标）、文本伪装（`Disguise` 青蓝低调态）与老板键隐身（`BossHidden` 极简灰阶态）间零轮询瞬切，释放前清理 `HICON` 零泄漏。
+  - 系统主题与强调色联动交互矢量徽标（`GhostGalLogo`）与零常驻开销 GPU 缓存极光背景（`FluentAmbientBackdrop`）：纯事件驱动（30Hz 节流光标光斑与视差、切页/选卡极光滑移、深浅主题交叉淡入、卡片悬停微光边框、顶栏状态点模式色随动、`StealthTextView` 新句淡入），遵循 Windows `SystemParameters.ClientAreaAnimation` 减弱动态效果设置，静止时 **0% 额外 CPU**。
+  - 自动化验证与 Release 复测：Debug & Release `0` 警告、全套测试 `111/111` 通过（Core `69/69`、OCR/Trans `9/9`、Win32/E2E `33/33`）、Release Layer 1 Private Working Set `66.34 MB`、稳态多核 CPU `0.84%`。
+- **M3 Text Disguise OCR, Async Translation & Peek Visual (`881c3d0`, PR #3)**：
   - 隔离的 8Hz 局部 ROI 灰度 L1 差分采样器（`RoiDiffSampler` + `RoiDiffDebounceMachine`），仅在 `TextDisguise` 启用，Layer 1 渲染器 `D3D11ProjectionRenderer.cs` 严格保持零 `Staging`/`CopyResource`/`Map` 回读；支持 200ms 去抖与 `AdvanceNext` 快速探针。
   - 双横排 ADV OCR 引擎（`GhostGal.OcrAndTranslate`）：内置零额外内存开销的 Windows `WinRtOcrEngine`（50 样本实测 P50 `4 ms` / P95 `8 ms`），以及按需懒加载、切离 60 秒自动卸载的纯 CPU `OnnxOcrEngine`（`Microsoft.ML.OnnxRuntime 1.22.0` + 纯 C# `OnnxPostProcessMath` + ModelScope 主镜像 / GitHub 备用 / 离线目录 SHA-256 校验 `OnnxModelManager`）。
   - 零 NuGet 原生 Win32 DPAPI（`CurrentUser`）密钥存储（`DpapiSecretStore`）与可插拔异步翻译管线（`OriginalOnly` / OpenAI 兼容 / DeepL / Ollama），具备 `BoundedCapacity=1, DropOldest` 最新优先取消策略、7 维上下文感知缓存键（512 条 LRU）、打字机前缀稳态合并（`DialogueStabilizer`）及错误脱敏防密钥泄露。

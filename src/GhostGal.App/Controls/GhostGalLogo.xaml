@@ -1,0 +1,177 @@
+<UserControl x:Class="GhostGal.App.Controls.GhostGalLogo"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True"
+             Cursor="Hand"
+             MouseEnter="OnLogoMouseEnter"
+             MouseLeave="OnLogoMouseLeave"
+             MouseLeftButtonDown="OnLogoMouseDown">
+  <Viewbox Stretch="Uniform">
+    <Grid Width="512" Height="512" ClipToBounds="True">
+      <Grid.Clip>
+        <RectangleGeometry Rect="24,24,464,464" RadiusX="112" RadiusY="112" />
+      </Grid.Clip>
+
+      <!-- Midnight Obsidian Tile Base -->
+      <Border Margin="24" CornerRadius="112">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0.1,0.05" EndPoint="0.9,0.95">
+            <GradientStop Color="#FF091124" Offset="0" />
+            <GradientStop Color="#FF101A38" Offset="0.5" />
+            <GradientStop Color="#FF181236" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+
+      <!-- Live System-Accent Harmonized Dual Aurora Glows -->
+      <Ellipse Width="560" Height="560" Margin="-180,-190,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+        <Ellipse.Fill>
+          <RadialGradientBrush>
+            <GradientStop Color="{DynamicResource AccentColor}" Offset="0" />
+            <GradientStop Color="#00000000" Offset="0.72" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+        <Ellipse.Opacity>0.34</Ellipse.Opacity>
+      </Ellipse>
+      <Ellipse Width="540" Height="540" Margin="0,0,-170,-180" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsHitTestVisible="False">
+        <Ellipse.Fill>
+          <RadialGradientBrush>
+            <GradientStop Color="{DynamicResource SecondaryAccentColor}" Offset="0" />
+            <GradientStop Color="#00000000" Offset="0.72" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+        <Ellipse.Opacity>0.34</Ellipse.Opacity>
+      </Ellipse>
+
+      <!-- Back Stowed Native Window (hidden in compact 18px chrome variant) -->
+      <Canvas x:Name="BackWindowLayer" IsHitTestVisible="False">
+        <Canvas.RenderTransform>
+          <TranslateTransform x:Name="BackWindowShift" X="0" Y="0" />
+        </Canvas.RenderTransform>
+        <Border Canvas.Left="80" Canvas.Top="86" Width="230" Height="184" CornerRadius="34" BorderThickness="3.2">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#78334155" Offset="0" />
+              <GradientStop Color="#6C1E1B4B" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+          <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#7893C5FD" Offset="0" />
+              <GradientStop Color="#38A78BFA" Offset="1" />
+            </LinearGradientBrush>
+          </Border.BorderBrush>
+          <Canvas>
+            <Ellipse Canvas.Left="22" Canvas.Top="20" Width="11" Height="11" Fill="#A564748B" />
+            <Ellipse Canvas.Left="41" Canvas.Top="20" Width="11" Height="11" Fill="#7264748B" />
+            <Ellipse Canvas.Left="60" Canvas.Top="20" Width="11" Height="11" Fill="{DynamicResource AccentBrush}" Opacity="0.75" />
+            <Rectangle Canvas.Left="16" Canvas.Top="44" Width="196" Height="2" Fill="#2994A3B8" />
+          </Canvas>
+        </Border>
+      </Canvas>
+
+      <!-- Crystalline Ghost-Veil Prism Silhouette (floats subtly on hover) -->
+      <Canvas x:Name="GhostLayer" IsHitTestVisible="False">
+        <Canvas.RenderTransform>
+          <TranslateTransform x:Name="GhostFloatShift" X="0" Y="0" />
+        </Canvas.RenderTransform>
+
+        <Path Data="M 160,228 C 160,144 210,98 280,98 C 350,98 400,144 400,228 L 400,340 C 400,364 376,376 360,360 L 348,348 C 337,338 321,338 310,348 L 298,360 C 288,370 272,370 262,360 L 250,348 C 239,338 223,338 212,348 L 200,360 C 184,376 160,364 160,340 Z"
+              StrokeThickness="4">
+          <Path.Fill>
+            <LinearGradientBrush StartPoint="0.18,0.04" EndPoint="0.86,0.96">
+              <GradientStop Color="#FAF0FAFF" Offset="0" />
+              <GradientStop Color="#F293E2FE" Offset="0.32" />
+              <GradientStop Color="{DynamicResource AccentColor}" Offset="0.70" />
+              <GradientStop Color="{DynamicResource SecondaryAccentColor}" Offset="1" />
+            </LinearGradientBrush>
+          </Path.Fill>
+          <Path.Stroke>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#EBFFFFFF" Offset="0" />
+              <GradientStop Color="#9EBAE6FD" Offset="0.55" />
+              <GradientStop Color="#C7C4B5FD" Offset="1" />
+            </LinearGradientBrush>
+          </Path.Stroke>
+        </Path>
+
+        <!-- Expressive Crystalline Eyes -->
+        <Border Canvas.Left="226" Canvas.Top="186" Width="26" Height="44" CornerRadius="13" Background="#FF0B132B">
+          <Canvas>
+            <Ellipse Canvas.Left="4" Canvas.Top="7" Width="12" Height="12" Fill="#FFFFFFFF" />
+            <Ellipse Canvas.Left="15" Canvas.Top="28" Width="6" Height="6" Fill="#E57DD3FC" />
+          </Canvas>
+        </Border>
+        <Border Canvas.Left="308" Canvas.Top="186" Width="26" Height="44" CornerRadius="13" Background="#FF0B132B">
+          <Canvas>
+            <Ellipse Canvas.Left="4" Canvas.Top="7" Width="12" Height="12" Fill="#FFFFFFFF" />
+            <Ellipse Canvas.Left="15" Canvas.Top="28" Width="6" Height="6" Fill="#E57DD3FC" />
+          </Canvas>
+        </Border>
+      </Canvas>
+
+      <!-- Floating Translucent Galgame ADV Dialogue HUD Card -->
+      <Canvas x:Name="HudLayer" IsHitTestVisible="False">
+        <Canvas.RenderTransform>
+          <TranslateTransform x:Name="HudFloatShift" X="0" Y="0" />
+        </Canvas.RenderTransform>
+        <Border Canvas.Left="88" Canvas.Top="318" Width="336" Height="96" CornerRadius="26" BorderThickness="3.2">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#E80B132B" Offset="0" />
+              <GradientStop Color="#DE17173E" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+          <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#D67DD3FC" Offset="0" />
+              <GradientStop Color="{DynamicResource AccentColor}" Offset="0.52" />
+              <GradientStop Color="{DynamicResource SecondaryAccentColor}" Offset="1" />
+            </LinearGradientBrush>
+          </Border.BorderBrush>
+          <Canvas>
+            <Border Canvas.Left="20" Canvas.Top="16" Width="64" Height="12" CornerRadius="6" Background="#4838BDF8" BorderBrush="#887DD3FC" BorderThickness="1.5">
+              <Border Margin="8,3" CornerRadius="2" Background="#EBBBE6FD" />
+            </Border>
+            <Border Canvas.Left="20" Canvas.Top="40" Width="226" Height="11" CornerRadius="5.5">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <GradientStop Color="{DynamicResource AccentColor}" Offset="0" />
+                  <GradientStop Color="{DynamicResource SecondaryAccentColor}" Offset="1" />
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Border Canvas.Left="20" Canvas.Top="61" Width="154" Height="9" CornerRadius="4.5" Background="#BAE2E8F0" />
+            <Polygon Points="292,54 308,54 300,68" Fill="#FF34D399" />
+          </Canvas>
+        </Border>
+      </Canvas>
+
+      <!-- Four-point crystal star sparkle (rotates & pulses on hover/click) -->
+      <Path x:Name="StarSparkle"
+            Data="M 416,96 L 422,113 L 439,119 L 422,125 L 416,142 L 410,125 L 393,119 L 410,113 Z"
+            Fill="#F2E0F2FE"
+            RenderTransformOrigin="0.5,0.5"
+            IsHitTestVisible="False">
+        <Path.RenderTransform>
+          <TransformGroup>
+            <ScaleTransform x:Name="StarScale" ScaleX="1" ScaleY="1" />
+            <RotateTransform x:Name="StarRotate" Angle="0" />
+          </TransformGroup>
+        </Path.RenderTransform>
+      </Path>
+
+      <!-- Outer Squircle Specular Rim -->
+      <Border Margin="25" CornerRadius="110" BorderThickness="4.5" IsHitTestVisible="False">
+        <Border.BorderBrush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#8CE0F2FE" Offset="0" />
+            <GradientStop Color="{DynamicResource AccentColor}" Offset="0.48" />
+            <GradientStop Color="{DynamicResource SecondaryAccentColor}" Offset="1" />
+          </LinearGradientBrush>
+        </Border.BorderBrush>
+      </Border>
+    </Grid>
+  </Viewbox>
+</UserControl>

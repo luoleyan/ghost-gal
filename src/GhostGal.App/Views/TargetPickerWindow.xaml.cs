@@ -38,9 +38,14 @@ public partial class TargetPickerWindow : Window
         InitializeComponent();
         _coordinator = coordinator;
         _overlayHost = overlayHost;
+        Icon = AppIconFactory.GetWpfWindowIcon();
 
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
-        Closed += (_, _) => ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
+        Closed += (_, _) =>
+        {
+            AmbientBackdrop.DetachPointerTracking();
+            ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
+        };
 
         ApplyThemeVisuals();
         RefreshAll();
@@ -49,6 +54,7 @@ public partial class TargetPickerWindow : Window
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         ApplyDwmBackdrop();
+        AmbientBackdrop.AttachPointerTracking(this);
         PlayEntranceReveal();
     }
 
@@ -56,13 +62,20 @@ public partial class TargetPickerWindow : Window
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(ApplyThemeVisuals);
+            Dispatcher.BeginInvoke(() =>
+            {
+                ApplyThemeVisuals();
+                ApplyDwmBackdrop();
+                ApplySearchFilter();
+                AmbientBackdrop.PlayThemeCrossfade();
+            });
             return;
         }
 
         ApplyThemeVisuals();
         ApplyDwmBackdrop();
         ApplySearchFilter();
+        AmbientBackdrop.PlayThemeCrossfade();
     }
 
     private void ApplyThemeVisuals()
@@ -91,23 +104,20 @@ public partial class TargetPickerWindow : Window
 
     private void PlayEntranceReveal()
     {
-        ContentHost.Opacity = 0;
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        ContentHost.BeginAnimation(OpacityProperty, fade);
+        MotionHelper.PlaySlideFadeIn(ContentHost, offsetY: 10, baseMs: 220);
         NudgeAmbientGlow(18, -10);
     }
 
     private void NudgeAmbientGlow(double offsetX, double offsetY)
     {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = TimeSpan.FromMilliseconds(280);
-        GlowPrimaryShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offsetX, dur) { EasingFunction = ease });
-        GlowPrimaryShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(offsetY, dur) { EasingFunction = ease });
-        GlowSecondaryShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-offsetX * 0.8, dur) { EasingFunction = ease });
-        GlowSecondaryShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-offsetY * 0.8, dur) { EasingFunction = ease });
+        AmbientBackdrop.Nudge(offsetX, offsetY, durationMs: 300);
+    }
+
+    private void OnSearchFocusChanged(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (SearchBarBorder is null) return;
+        bool focused = TxtSearch.IsKeyboardFocused;
+        SearchBarBorder.BorderBrush = (MediaBrush)Resources[focused ? "AccentBrush" : "BorderSubtleBrush"];
     }
 
     public void RefreshAll()
@@ -239,11 +249,8 @@ public partial class TargetPickerWindow : Window
 
     private void OnRefreshClick(object sender, RoutedEventArgs e)
     {
-        var spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(320))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        RefreshSpin.BeginAnimation(RotateTransform.AngleProperty, spin);
+        MotionHelper.AnimateDouble(RefreshSpin, RotateTransform.AngleProperty, 360, 320, from: 0);
+        HeaderLogo.PlayAccentPulse();
         RefreshAll();
     }
 

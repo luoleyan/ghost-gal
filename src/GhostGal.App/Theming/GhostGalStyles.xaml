@@ -32,9 +32,29 @@
   <SolidColorBrush x:Key="DangerHoverBgBrush" Color="#54F43F5E" />
   <SolidColorBrush x:Key="DangerBorderBrush" Color="#88FB7185" />
   <SolidColorBrush x:Key="DangerFgBrush" Color="#FFFDA4AF" />
-  <Color x:Key="AmbientGlowPrimaryColor">#3638BDF8</Color>
-  <Color x:Key="AmbientGlowSecondaryColor">#26A855F7</Color>
+  <SolidColorBrush x:Key="BackdropDotBrush" Color="#2894A3B8" />
+  <SolidColorBrush x:Key="GlassTopHighlightBrush" Color="#28FFFFFF" />
+  <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#9638BDF8" />
+  <SolidColorBrush x:Key="SecondaryAccentBrush" Color="#FF818CF8" />
+  <Color x:Key="AmbientGlowPrimaryColor">#3A38BDF8</Color>
+  <Color x:Key="AmbientGlowSecondaryColor">#2E818CF8</Color>
+  <Color x:Key="SpotlightGlowColor">#2238BDF8</Color>
   <Color x:Key="AccentColor">#FF38BDF8</Color>
+  <Color x:Key="SecondaryAccentColor">#FF818CF8</Color>
+
+  <!-- Elevated Fluent Frosted Card with gentle hover rim highlight (0% idle CPU) -->
+  <Style x:Key="GhostGlassCardStyle" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource SurfaceCardBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource CardHoverBorderBrush}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
 
   <!-- Primary Accent Button (hover lift + tactile press scale, 0% idle CPU) -->
   <Style x:Key="GhostPrimaryButtonStyle" TargetType="Button">

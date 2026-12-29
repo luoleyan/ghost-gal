@@ -61,7 +61,9 @@ public sealed class ThemeManager : IDisposable
     {
         bool isDark = _resolved == ResolvedTheme.Dark;
         RgbColor accentRgb = SystemThemeInterop.GetReadableSystemAccent(_resolved);
+        RgbColor secondaryRgb = ThemeAccentMath.DeriveSecondaryAuroraAccent(accentRgb, _resolved);
         MediaColor accent = MediaColor.FromRgb(accentRgb.R, accentRgb.G, accentRgb.B);
+        MediaColor secondaryAccent = MediaColor.FromRgb(secondaryRgb.R, secondaryRgb.G, secondaryRgb.B);
         MediaColor accentHover = isDark
             ? MediaColor.FromRgb((byte)Math.Min(255, accentRgb.R + 18), (byte)Math.Min(255, accentRgb.G + 18), (byte)Math.Min(255, accentRgb.B + 18))
             : MediaColor.FromRgb((byte)Math.Max(0, accentRgb.R - 16), (byte)Math.Max(0, accentRgb.G - 16), (byte)Math.Max(0, accentRgb.B - 16));
@@ -99,8 +101,13 @@ public sealed class ThemeManager : IDisposable
             SetBrush(target, "DangerBorderBrush", MediaColor.FromArgb(0x88, 0xFB, 0x71, 0x85));
             SetBrush(target, "DangerFgBrush", MediaColor.FromRgb(0xFD, 0xA4, 0xAF));
 
-            target["AmbientGlowPrimaryColor"] = MediaColor.FromArgb(0x36, accentRgb.R, accentRgb.G, accentRgb.B);
-            target["AmbientGlowSecondaryColor"] = MediaColor.FromArgb(0x26, 0xA8, 0x55, 0xF7);
+            SetBrush(target, "BackdropDotBrush", MediaColor.FromArgb(0x28, 0x94, 0xA3, 0xB8));
+            SetBrush(target, "GlassTopHighlightBrush", MediaColor.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
+            SetBrush(target, "CardHoverBorderBrush", MediaColor.FromArgb(0x96, accentRgb.R, accentRgb.G, accentRgb.B));
+
+            target["AmbientGlowPrimaryColor"] = MediaColor.FromArgb(0x3A, accentRgb.R, accentRgb.G, accentRgb.B);
+            target["AmbientGlowSecondaryColor"] = MediaColor.FromArgb(0x2E, secondaryRgb.R, secondaryRgb.G, secondaryRgb.B);
+            target["SpotlightGlowColor"] = MediaColor.FromArgb(0x22, accentRgb.R, accentRgb.G, accentRgb.B);
         }
         else
         {
@@ -133,8 +140,13 @@ public sealed class ThemeManager : IDisposable
             SetBrush(target, "DangerBorderBrush", MediaColor.FromArgb(0x88, 0xE1, 0x1D, 0x48));
             SetBrush(target, "DangerFgBrush", MediaColor.FromRgb(0xBE, 0x12, 0x3C));
 
-            target["AmbientGlowPrimaryColor"] = MediaColor.FromArgb(0x24, accentRgb.R, accentRgb.G, accentRgb.B);
-            target["AmbientGlowSecondaryColor"] = MediaColor.FromArgb(0x1C, 0x8B, 0x5C, 0xF6);
+            SetBrush(target, "BackdropDotBrush", MediaColor.FromArgb(0x30, 0x64, 0x74, 0x8B));
+            SetBrush(target, "GlassTopHighlightBrush", MediaColor.FromArgb(0xA6, 0xFF, 0xFF, 0xFF));
+            SetBrush(target, "CardHoverBorderBrush", MediaColor.FromArgb(0x88, accentRgb.R, accentRgb.G, accentRgb.B));
+
+            target["AmbientGlowPrimaryColor"] = MediaColor.FromArgb(0x26, accentRgb.R, accentRgb.G, accentRgb.B);
+            target["AmbientGlowSecondaryColor"] = MediaColor.FromArgb(0x20, secondaryRgb.R, secondaryRgb.G, secondaryRgb.B);
+            target["SpotlightGlowColor"] = MediaColor.FromArgb(0x18, accentRgb.R, accentRgb.G, accentRgb.B);
         }
 
         SetBrush(target, "AccentBrush", accent);
@@ -142,7 +154,9 @@ public sealed class ThemeManager : IDisposable
         SetBrush(target, "AccentSubtleBrush", accentSubtle);
         SetBrush(target, "AccentBorderBrush", accentBorder);
         SetBrush(target, "AccentForegroundBrush", MediaColor.FromRgb(0xFF, 0xFF, 0xFF));
+        SetBrush(target, "SecondaryAccentBrush", secondaryAccent);
         target["AccentColor"] = accent;
+        target["SecondaryAccentColor"] = secondaryAccent;
     }
 
     public void ApplyCurrentTheme()
