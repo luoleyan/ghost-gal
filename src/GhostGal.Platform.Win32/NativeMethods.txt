@@ -10,6 +10,7 @@ GetClassNameW
 GetWindowRect
 GetClientRect
 GetWindowPlacement
+SetWindowPlacement
 GetWindowLongPtrW
 SetWindowLongPtrW
 GetWindow
@@ -28,6 +29,7 @@ MapVirtualKeyW
 GetForegroundWindow
 SetForegroundWindow
 GetDpiForWindow
+GetWindowDpiAwarenessContext
 SetThreadDpiAwarenessContext
 SetLayeredWindowAttributes
 SetWindowDisplayAffinity

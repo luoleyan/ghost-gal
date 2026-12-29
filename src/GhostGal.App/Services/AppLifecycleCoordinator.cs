@@ -469,14 +469,15 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
         var capturedSize = _host.Renderer.LastSourceSize;
         var rects = TargetWindowInspector.TryGetDwmFrameAndClientScreenRects(_attachedTarget.Hwnd);
+        var nativeClientSize = TargetWindowInspector.TryGetTargetNativeClientSize(_attachedTarget.Hwnd);
         if (rects is { } r && capturedSize.Width > 1 && capturedSize.Height > 1)
         {
             return CoordinateMapper.MapStageToWindowClient(
                 stagePt.X, stagePt.Y, _host.StageSize, capturedSize,
-                r.FrameScreenRect, r.ClientScreenRect, null);
+                r.FrameScreenRect, r.ClientScreenRect, null, nativeClientSize);
         }
 
-        var clientSize = TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
+        var clientSize = nativeClientSize ?? TargetWindowInspector.TryGetClientSize(_attachedTarget.Hwnd);
         return clientSize is { } cs
             ? CoordinateMapper.MapOverlayToTargetClient(stagePt.X, stagePt.Y, _host.StageSize, cs, null)
             : null;

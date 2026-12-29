@@ -9,6 +9,7 @@ using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.Security;
 using Windows.Win32.System.Threading;
+using Windows.Win32.UI.HiDpi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace GhostGal.Platform.Win32;
@@ -143,45 +144,53 @@ public static class TargetWindowInspector
         var hwnd = new HWND((nint)hwndValue);
         if (!PInvoke.IsWindow(hwnd)) return null;
 
-        var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
-        if (!PInvoke.GetWindowPlacement(hwnd, ref placement)) return null;
-
-        bool isVisible = PInvoke.IsWindowVisible(hwnd);
-        bool isMinimized = PInvoke.IsIconic(hwnd);
-        long exStyle = GetWindowExStyle(hwnd);
-        bool isTopmost = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0;
-
-        HWND owner = PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER);
-        bool isToolWindow = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) != 0;
-        bool isAppWindow = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_APPWINDOW) != 0;
-        bool hadTaskbarTab = isVisible && (isAppWindow || (owner.IsNull && !isToolWindow));
-
-        uint pid;
-        unsafe { PInvoke.GetWindowThreadProcessId(hwnd, &pid); }
-        var audioState = pid != 0 ? audio.TryGetProcessAudioState((int)pid) : default;
-
-        var rect = new PixelRect(
-            placement.rcNormalPosition.left,
-            placement.rcNormalPosition.top,
-            placement.rcNormalPosition.right,
-            placement.rcNormalPosition.bottom);
-
-        const int SwShowMaximized = 3;
-        if (isVisible && !isMinimized && (int)placement.showCmd != SwShowMaximized && PInvoke.GetWindowRect(hwnd, out RECT liveRect))
+        var prevDpiCtx = PInvoke.SetThreadDpiAwarenessContext(new DPI_AWARENESS_CONTEXT((nint)(-4))); // PER_MONITOR_AWARE_V2
+        try
         {
-            rect = new PixelRect(liveRect.left, liveRect.top, liveRect.right, liveRect.bottom);
-        }
+            var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!PInvoke.GetWindowPlacement(hwnd, ref placement)) return null;
 
-        return new OriginalWindowSnapshot(
-            NormalRect: rect,
-            ShowCmd: (int)placement.showCmd,
-            WasVisible: isVisible,
-            WasMinimized: isMinimized,
-            OriginalExStyle: exStyle,
-            WasTopmost: isTopmost,
-            HadTaskbarTab: hadTaskbarTab,
-            WasAudioMuted: audioState.SessionFound && audioState.IsMuted,
-            OriginalAudioVolume: audioState.SessionFound ? audioState.Volume : 1.0f);
+            bool isVisible = PInvoke.IsWindowVisible(hwnd);
+            bool isMinimized = PInvoke.IsIconic(hwnd);
+            long exStyle = GetWindowExStyle(hwnd);
+            bool isTopmost = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0;
+
+            HWND owner = PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER);
+            bool isToolWindow = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) != 0;
+            bool isAppWindow = (exStyle & (long)WINDOW_EX_STYLE.WS_EX_APPWINDOW) != 0;
+            bool hadTaskbarTab = isVisible && (isAppWindow || (owner.IsNull && !isToolWindow));
+
+            uint pid;
+            unsafe { PInvoke.GetWindowThreadProcessId(hwnd, &pid); }
+            var audioState = pid != 0 ? audio.TryGetProcessAudioState((int)pid) : default;
+
+            var rect = new PixelRect(
+                placement.rcNormalPosition.left,
+                placement.rcNormalPosition.top,
+                placement.rcNormalPosition.right,
+                placement.rcNormalPosition.bottom);
+
+            const int SwShowMaximized = 3;
+            if (isVisible && !isMinimized && (int)placement.showCmd != SwShowMaximized && PInvoke.GetWindowRect(hwnd, out RECT liveRect))
+            {
+                rect = new PixelRect(liveRect.left, liveRect.top, liveRect.right, liveRect.bottom);
+            }
+
+            return new OriginalWindowSnapshot(
+                NormalRect: rect,
+                ShowCmd: (int)placement.showCmd,
+                WasVisible: isVisible,
+                WasMinimized: isMinimized,
+                OriginalExStyle: exStyle,
+                WasTopmost: isTopmost,
+                HadTaskbarTab: hadTaskbarTab,
+                WasAudioMuted: audioState.SessionFound && audioState.IsMuted,
+                OriginalAudioVolume: audioState.SessionFound ? audioState.Volume : 1.0f);
+        }
+        finally
+        {
+            if (!prevDpiCtx.IsNull) PInvoke.SetThreadDpiAwarenessContext(prevDpiCtx);
+        }
     }
 
     public static CursorProbeState GetCursorProbeState()
@@ -230,38 +239,76 @@ public static class TargetWindowInspector
 
     /// <summary>
     /// Returns both the DWM extended frame bounds (matching WGC window capture bounds) and the client rectangle
-    /// in screen coordinates so stage clicks can accurately account for titlebars and window borders.
+    /// in physical screen coordinates (under PER_MONITOR_AWARE_V2) so titlebar/border offsets match WGC frames
+    /// accurately regardless of caller or target DPI awareness.
     /// </summary>
     public static (PixelRect FrameScreenRect, PixelRect ClientScreenRect)? TryGetDwmFrameAndClientScreenRects(long hwndValue)
     {
         var hwnd = new HWND((nint)hwndValue);
         if (!PInvoke.IsWindow(hwnd)) return null;
 
-        RECT frameRect;
-        unsafe
+        var prevDpiCtx = PInvoke.SetThreadDpiAwarenessContext(new DPI_AWARENESS_CONTEXT((nint)(-4))); // PER_MONITOR_AWARE_V2
+        try
         {
-            HRESULT hr = PInvoke.DwmGetWindowAttribute(
-                hwnd,
-                DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
-                &frameRect,
-                (uint)Marshal.SizeOf<RECT>());
-            if (hr.Failed && !PInvoke.GetWindowRect(hwnd, out frameRect))
+            RECT frameRect;
+            unsafe
             {
-                return null;
+                HRESULT hr = PInvoke.DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
+                    &frameRect,
+                    (uint)Marshal.SizeOf<RECT>());
+                if (hr.Failed && !PInvoke.GetWindowRect(hwnd, out frameRect))
+                {
+                    return null;
+                }
             }
+
+            if (!PInvoke.GetClientRect(hwnd, out RECT clientLocal)) return null;
+            var clientOrigin = new System.Drawing.Point(0, 0);
+            if (!PInvoke.ClientToScreen(hwnd, ref clientOrigin)) return null;
+
+            int clientW = Math.Max(0, clientLocal.right - clientLocal.left);
+            int clientH = Math.Max(0, clientLocal.bottom - clientLocal.top);
+            if (clientW <= 0 || clientH <= 0) return null;
+
+            var frameScreen = new PixelRect(frameRect.left, frameRect.top, frameRect.right, frameRect.bottom);
+            var clientScreen = new PixelRect(clientOrigin.X, clientOrigin.Y, clientOrigin.X + clientW, clientOrigin.Y + clientH);
+            return (frameScreen, clientScreen);
+        }
+        finally
+        {
+            if (!prevDpiCtx.IsNull) PInvoke.SetThreadDpiAwarenessContext(prevDpiCtx);
+        }
+    }
+
+    /// <summary>
+    /// Reads the target window's client size in its OWN DPI awareness context (e.g., 2560x1440 logical pixels
+    /// for a DPI-unaware Kirikiri game on a 4K 150% display), which is the exact coordinate space expected by
+    /// PostMessage(WM_LBUTTONDOWN) inside the target window's WndProc.
+    /// </summary>
+    public static PixelSize? TryGetTargetNativeClientSize(long hwndValue)
+    {
+        var hwnd = new HWND((nint)hwndValue);
+        if (!PInvoke.IsWindow(hwnd)) return null;
+
+        var targetCtx = PInvoke.GetWindowDpiAwarenessContext(hwnd);
+        DPI_AWARENESS_CONTEXT prevCtx = default;
+        if (!targetCtx.IsNull)
+        {
+            prevCtx = PInvoke.SetThreadDpiAwarenessContext(targetCtx);
         }
 
-        if (!PInvoke.GetClientRect(hwnd, out RECT clientLocal)) return null;
-        var clientOrigin = new System.Drawing.Point(0, 0);
-        if (!PInvoke.ClientToScreen(hwnd, ref clientOrigin)) return null;
-
-        int clientW = Math.Max(0, clientLocal.right - clientLocal.left);
-        int clientH = Math.Max(0, clientLocal.bottom - clientLocal.top);
-        if (clientW <= 0 || clientH <= 0) return null;
-
-        var frameScreen = new PixelRect(frameRect.left, frameRect.top, frameRect.right, frameRect.bottom);
-        var clientScreen = new PixelRect(clientOrigin.X, clientOrigin.Y, clientOrigin.X + clientW, clientOrigin.Y + clientH);
-        return (frameScreen, clientScreen);
+        try
+        {
+            return PInvoke.GetClientRect(hwnd, out RECT rc)
+                ? new PixelSize(Math.Max(0, rc.right - rc.left), Math.Max(0, rc.bottom - rc.top))
+                : null;
+        }
+        finally
+        {
+            if (!prevCtx.IsNull) PInvoke.SetThreadDpiAwarenessContext(prevCtx);
+        }
     }
 
     public static uint GetWindowDpi(long hwndValue)

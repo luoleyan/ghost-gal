@@ -89,5 +89,16 @@ public sealed class CoordinateMapperAndLayoutTests
         Assert.NotNull(mapped);
         Assert.InRange(Math.Abs(mapped!.Value.X - 312), 0, 1);
         Assert.InRange(Math.Abs(mapped.Value.Y - 236), 0, 1);
+
+        // DPI-unaware 150%-scaled game (e.g., Kirikiri 4K physical 3840x2160, logical client 2560x1440):
+        // clicking center of stage must map to logical (1280, 720), NOT physical (1920, 1080).
+        var physical4k = new PixelRect(0, 0, 3840, 2160);
+        var logicalClient = new PixelSize(2560, 1440);
+        var mappedUnaware = CoordinateMapper.MapStageToWindowClient(
+            320, 180, new PixelSize(640, 360), new PixelSize(3840, 2160),
+            physical4k, physical4k, null, logicalClient);
+        Assert.NotNull(mappedUnaware);
+        Assert.InRange(Math.Abs(mappedUnaware!.Value.X - 1280), 0, 1);
+        Assert.InRange(Math.Abs(mappedUnaware.Value.Y - 720), 0, 1);
     }
 }

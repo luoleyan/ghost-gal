@@ -81,7 +81,8 @@ public static class CoordinateMapper
 
     /// <summary>
     /// Maps an overlay stage click coordinate (physical pixels) through the actual WGC captured frame size
-    /// and the target window's outer frame vs client screen rectangles (accounting for titlebar and window borders).
+    /// and the target window's physical outer frame vs client screen rectangles (accounting for titlebar and window borders),
+    /// then scales into the target window's native DPI-context client size (so DPI-unaware games receive exact logical client coords).
     /// Returns null if the click falls inside Aspect-Fit letterbox/pillarbox bars OR outside the target's client area.
     /// </summary>
     public static PixelPoint? MapStageToWindowClient(
@@ -91,7 +92,8 @@ public static class CoordinateMapper
         PixelSize capturedFrameSize,
         PixelRect frameScreenRect,
         PixelRect clientScreenRect,
-        NormalizedRect? cropRect)
+        NormalizedRect? cropRect,
+        PixelSize? targetLogicalClientSize = null)
     {
         if (stageSize.Width <= 0 || stageSize.Height <= 0 ||
             capturedFrameSize.Width <= 0 || capturedFrameSize.Height <= 0 ||
@@ -131,8 +133,15 @@ public static class CoordinateMapper
             return null;
         }
 
-        int px = Math.Clamp((int)Math.Round(clientX), 0, clientScreenRect.Width - 1);
-        int py = Math.Clamp((int)Math.Round(clientY), 0, clientScreenRect.Height - 1);
+        var outputSize = targetLogicalClientSize is { Width: > 0, Height: > 0 } logical
+            ? logical
+            : new PixelSize(clientScreenRect.Width, clientScreenRect.Height);
+
+        double clientNormX = clientX / clientScreenRect.Width;
+        double clientNormY = clientY / clientScreenRect.Height;
+
+        int px = Math.Clamp((int)Math.Round(clientNormX * outputSize.Width), 0, outputSize.Width - 1);
+        int py = Math.Clamp((int)Math.Round(clientNormY * outputSize.Height), 0, outputSize.Height - 1);
         return new PixelPoint(px, py);
     }
 }

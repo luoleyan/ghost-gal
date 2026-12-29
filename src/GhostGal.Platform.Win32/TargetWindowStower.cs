@@ -4,6 +4,7 @@ using GhostGal.Core.Geometry;
 using GhostGal.Core.Recovery;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.HiDpi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace GhostGal.Platform.Win32;
@@ -463,37 +464,72 @@ public static class TargetWindowStower
 
         if (toRestore.Contains(MutationKey.WindowBounds))
         {
-            var zOrder = snap.WasTopmost ? new HWND((nint)(-1)) : new HWND((nint)(-2));
-            bool boundsOk;
-            if (snap.WasMinimized)
+            var prevDpiCtx = PInvoke.SetThreadDpiAwarenessContext(new DPI_AWARENESS_CONTEXT((nint)(-4))); // PER_MONITOR_AWARE_V2
+            try
             {
-                // Avoid corrupting iconic bounds with SetWindowPos; ensure window stays minimized.
-                if (!PInvoke.IsIconic(hwnd))
+                var zOrder = snap.WasTopmost ? new HWND((nint)(-1)) : new HWND((nint)(-2));
+                bool boundsOk;
+                if (snap.WasMinimized)
                 {
-                    PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE);
+                    // Avoid corrupting iconic bounds with SetWindowPos; ensure window stays minimized.
+                    if (!PInvoke.IsIconic(hwnd))
+                    {
+                        PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE);
+                    }
+                    boundsOk = PInvoke.IsIconic(hwnd);
+                    if (!boundsOk) diagnostics.Add("WindowBounds restore failed to keep originally minimized window iconic");
                 }
-                boundsOk = PInvoke.IsIconic(hwnd);
-                if (!boundsOk) diagnostics.Add("WindowBounds restore failed to keep originally minimized window iconic");
+                else if (snap.ShowCmd == SwShowMaximized)
+                {
+                    // Use SetWindowPlacement under PER_MONITOR_AWARE_V2 so rcNormalPosition stays in exact
+                    // workspace coordinates without DPI-scaling drift on maximized games (Kirikiri NEKOPARA/GINKA).
+                    var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+                    PInvoke.GetWindowPlacement(hwnd, ref placement);
+                    placement.length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>();
+                    placement.rcNormalPosition = new RECT
+                    {
+                        left = snap.NormalRect.Left,
+                        top = snap.NormalRect.Top,
+                        right = snap.NormalRect.Right,
+                        bottom = snap.NormalRect.Bottom,
+                    };
+                    placement.showCmd = SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED;
+                    PInvoke.SetWindowPlacement(hwnd, in placement);
+
+                    // Restore only topmost Z-band without mutating maximized/normal bounds.
+                    PInvoke.SetWindowPos(
+                        hwnd,
+                        zOrder,
+                        0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+
+                    var verifyPlacement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+                    boundsOk = PInvoke.GetWindowPlacement(hwnd, ref verifyPlacement)
+                        && (int)verifyPlacement.showCmd == SwShowMaximized
+                        && Math.Abs(verifyPlacement.rcNormalPosition.left - snap.NormalRect.Left) <= 2
+                        && Math.Abs(verifyPlacement.rcNormalPosition.top - snap.NormalRect.Top) <= 2;
+                    if (!boundsOk)
+                    {
+                        diagnostics.Add($"WindowBounds failed to re-maximize window cleanly (got showCmd={verifyPlacement.showCmd}, normal=({verifyPlacement.rcNormalPosition.left},{verifyPlacement.rcNormalPosition.top}))");
+                    }
+                }
+                else
+                {
+                    PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                    var liveRect = TargetWindowInspector.TryGetWindowRect(journal.Identity.Hwnd);
+                    boundsOk = liveRect is not null
+                        && Math.Abs(liveRect.Value.Left - snap.NormalRect.Left) <= 2
+                        && Math.Abs(liveRect.Value.Top - snap.NormalRect.Top) <= 2;
+                    if (!boundsOk) diagnostics.Add($"WindowBounds mismatch (expected {snap.NormalRect}, got {liveRect})");
+                }
+
+                stages[MutationKey.WindowBounds] = boundsOk ? MutationStage.Restored : MutationStage.RestoreUncertain;
             }
-            else if (snap.ShowCmd == SwShowMaximized)
+            finally
             {
-                PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
-                var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
-                boundsOk = PInvoke.GetWindowPlacement(hwnd, ref placement) && (int)placement.showCmd == SwShowMaximized;
-                if (!boundsOk) diagnostics.Add($"WindowBounds failed to re-maximize window (got showCmd={placement.showCmd})");
-            }
-            else
-            {
-                PInvoke.SetWindowPos(hwnd, zOrder, snap.NormalRect.Left, snap.NormalRect.Top, snap.NormalRect.Width, snap.NormalRect.Height, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-                var liveRect = TargetWindowInspector.TryGetWindowRect(journal.Identity.Hwnd);
-                boundsOk = liveRect is not null
-                    && Math.Abs(liveRect.Value.Left - snap.NormalRect.Left) <= 2
-                    && Math.Abs(liveRect.Value.Top - snap.NormalRect.Top) <= 2;
-                if (!boundsOk) diagnostics.Add($"WindowBounds mismatch (expected {snap.NormalRect}, got {liveRect})");
+                if (!prevDpiCtx.IsNull) PInvoke.SetThreadDpiAwarenessContext(prevDpiCtx);
             }
 
-            stages[MutationKey.WindowBounds] = boundsOk ? MutationStage.Restored : MutationStage.RestoreUncertain;
             journal = WriteJournal(journalPath, journal, stages);
             faultHook?.Invoke("MidRecovery");
         }
