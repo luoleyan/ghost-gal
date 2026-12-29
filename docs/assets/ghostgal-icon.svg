@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="GhostGal Application Icon">
+  <defs>
+    <!-- Deep obsidian-indigo tile base -->
+    <linearGradient id="tileBg" x1="10%" y1="5%" x2="90%" y2="95%">
+      <stop offset="0%" stop-color="#091124" />
+      <stop offset="50%" stop-color="#101A38" />
+      <stop offset="100%" stop-color="#181236" />
+    </linearGradient>
+
+    <!-- Seamless edge-free aurora glows -->
+    <radialGradient id="auroraCyan" cx="18%" cy="14%" r="76%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34" />
+      <stop offset="45%" stop-color="#0EA5E9" stop-opacity="0.11" />
+      <stop offset="100%" stop-color="#091124" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="auroraViolet" cx="84%" cy="86%" r="74%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.34" />
+      <stop offset="48%" stop-color="#6366F1" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#181236" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Outer squircle specular glass border -->
+    <linearGradient id="tileBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.48" />
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#C084FC" stop-opacity="0.42" />
+    </linearGradient>
+
+    <!-- Stowed background game window card -->
+    <linearGradient id="backWinFill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0.42" />
+    </linearGradient>
+    <linearGradient id="backWinStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0.20" />
+    </linearGradient>
+
+    <!-- Crystalline Ghost-Veil body -->
+    <linearGradient id="ghostBody" x1="18%" y1="4%" x2="86%" y2="96%">
+      <stop offset="0%" stop-color="#F0FAFF" stop-opacity="0.98" />
+      <stop offset="30%" stop-color="#93E2FE" stop-opacity="0.95" />
+      <stop offset="68%" stop-color="#38BDF8" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.96" />
+    </linearGradient>
+
+    <!-- Soft glass inner reflection -->
+    <linearGradient id="ghostSheen" x1="20%" y1="0%" x2="68%" y2="78%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.52" />
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="ghostRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="55%" stop-color="#BAE6FD" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.78" />
+    </linearGradient>
+
+    <!-- Floating Galgame ADV HUD dialogue box -->
+    <linearGradient id="hudGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B132B" stop-opacity="0.90" />
+      <stop offset="100%" stop-color="#17173E" stop-opacity="0.86" />
+    </linearGradient>
+    <linearGradient id="hudBorder" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.82" />
+      <stop offset="55%" stop-color="#818CF8" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#C084FC" stop-opacity="0.78" />
+    </linearGradient>
+    <linearGradient id="dialogueLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#818CF8" />
+    </linearGradient>
+
+    <filter id="softShadow" x="-18%" y="-18%" width="136%" height="144%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#020617" flood-opacity="0.52" />
+    </filter>
+    <filter id="hudShadow" x="-14%" y="-24%" width="128%" height="164%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#020617" flood-opacity="0.58" />
+    </filter>
+
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="464" height="464" rx="112" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#tileBg)" />
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#auroraCyan)" />
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#auroraViolet)" />
+
+    <!-- Back Stowed Native Game Window -->
+    <g transform="translate(80, 86)">
+      <rect x="0" y="0" width="230" height="184" rx="34" fill="url(#backWinFill)" stroke="url(#backWinStroke)" stroke-width="3" />
+      <circle cx="28" cy="26" r="5.5" fill="#64748B" fill-opacity="0.65" />
+      <circle cx="47" cy="26" r="5.5" fill="#64748B" fill-opacity="0.45" />
+      <circle cx="66" cy="26" r="5.5" fill="#38BDF8" fill-opacity="0.65" />
+      <line x1="16" y1="47" x2="214" y2="47" stroke="#94A3B8" stroke-opacity="0.16" stroke-width="2" />
+    </g>
+
+    <!-- Crystalline Ghost-Veil Character Silhouette -->
+    <g filter="url(#softShadow)">
+      <path d="M 160 228
+               C 160 144, 210 98, 280 98
+               C 350 98, 400 144, 400 228
+               L 400 340
+               C 400 364, 376 376, 360 360
+               L 348 348
+               C 337 338, 321 338, 310 348
+               L 298 360
+               C 288 370, 272 370, 262 360
+               L 250 348
+               C 239 338, 223 338, 212 348
+               L 200 360
+               C 184 376, 160 364, 160 340
+               Z"
+            fill="url(#ghostBody)"
+            stroke="url(#ghostRim)"
+            stroke-width="3.8" />
+
+      <!-- Soft frosted glass top reflection -->
+      <path d="M 170 224
+               C 170 150, 215 108, 280 108
+               C 336 108, 378 138, 389 194
+               C 326 184, 236 206, 170 254
+               Z"
+            fill="url(#ghostSheen)" />
+
+      <!-- Expressive anime-inspired crystalline eyes -->
+      <g>
+        <rect x="226" y="186" width="26" height="44" rx="13" fill="#0B132B" />
+        <circle cx="235" cy="199" r="6" fill="#FFFFFF" />
+        <circle cx="244" cy="217" r="3" fill="#7DD3FC" fill-opacity="0.90" />
+
+        <rect x="308" y="186" width="26" height="44" rx="13" fill="#0B132B" />
+        <circle cx="317" cy="199" r="6" fill="#FFFFFF" />
+        <circle cx="326" cy="217" r="3" fill="#7DD3FC" fill-opacity="0.90" />
+      </g>
+    </g>
+
+    <!-- Floating Translucent Galgame ADV Dialogue Box anchored across bottom foreground -->
+    <g filter="url(#hudShadow)" transform="translate(88, 318)">
+      <rect x="0" y="0" width="336" height="96" rx="26" fill="url(#hudGlass)" stroke="url(#hudBorder)" stroke-width="3.2" />
+      <!-- Speaker pill accent -->
+      <rect x="22" y="18" width="64" height="12" rx="6" fill="#38BDF8" fill-opacity="0.28" stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="1.5" />
+      <rect x="32" y="22" width="44" height="4.5" rx="2.2" fill="#BAE6FD" />
+      <!-- Primary & secondary dialogue lines -->
+      <rect x="22" y="42" width="228" height="11" rx="5.5" fill="url(#dialogueLine)" />
+      <rect x="22" y="63" width="154" height="9" rx="4.5" fill="#E2E8F0" fill-opacity="0.72" />
+      <!-- Glowing ADV next-line indicator triangle/diamond -->
+      <path d="M 294 56 L 310 56 L 302 70 Z" fill="#34D399" />
+    </g>
+
+    <!-- Four-point crystal star sparkle -->
+    <path d="M 416 96 L 422 113 L 439 119 L 422 125 L 416 142 L 410 125 L 393 119 L 410 113 Z"
+          fill="#E0F2FE" fill-opacity="0.95" />
+  </g>
+
+  <!-- Crisp outer glass border stroke -->
+  <rect x="26" y="26" width="460" height="460" rx="110" fill="none" stroke="url(#tileBorder)" stroke-width="4" />
+</svg>

@@ -1,6 +1,7 @@
 <Window x:Class="GhostGal.App.Views.TargetPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:GhostGal.App.Controls"
         Title="GhostGal — 选择目标游戏窗口"
         Width="780"
         Height="590"
@@ -22,40 +23,8 @@
   </Window.Resources>
 
   <Grid x:Name="RootLayer" Background="{DynamicResource WindowBaseBrush}" ClipToBounds="True">
-    <!-- Subtle event-driven ambient aurora backdrop (0% steady CPU; translates gently only on selection/open) -->
-    <Canvas IsHitTestVisible="False" Opacity="0.95">
-      <Ellipse x:Name="AmbientGlowPrimary"
-               Width="440"
-               Height="260"
-               Canvas.Left="-90"
-               Canvas.Top="-110">
-        <Ellipse.RenderTransform>
-          <TranslateTransform x:Name="GlowPrimaryShift" X="0" Y="0" />
-        </Ellipse.RenderTransform>
-        <Ellipse.Fill>
-          <RadialGradientBrush>
-            <GradientStop Color="{DynamicResource AmbientGlowPrimaryColor}" Offset="0" />
-            <GradientStop Color="#00000000" Offset="1" />
-          </RadialGradientBrush>
-        </Ellipse.Fill>
-      </Ellipse>
-
-      <Ellipse x:Name="AmbientGlowSecondary"
-               Width="420"
-               Height="260"
-               Canvas.Right="-100"
-               Canvas.Bottom="-110">
-        <Ellipse.RenderTransform>
-          <TranslateTransform x:Name="GlowSecondaryShift" X="0" Y="0" />
-        </Ellipse.RenderTransform>
-        <Ellipse.Fill>
-          <RadialGradientBrush>
-            <GradientStop Color="{DynamicResource AmbientGlowSecondaryColor}" Offset="0" />
-            <GradientStop Color="#00000000" Offset="1" />
-          </RadialGradientBrush>
-        </Ellipse.Fill>
-      </Ellipse>
-    </Canvas>
+    <!-- Event-driven GPU-cached Fluent aurora, subtle dot grid & pointer spotlight (0% idle CPU) -->
+    <controls:FluentAmbientBackdrop x:Name="AmbientBackdrop" />
 
     <!-- Main foreground content -->
     <Grid x:Name="ContentHost" Margin="20,16,20,16">
@@ -130,37 +99,44 @@
           </Button>
         </StackPanel>
 
-        <StackPanel>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="GhostGal"
-                       FontSize="20"
-                       FontWeight="Bold"
-                       Foreground="{DynamicResource TextPrimaryBrush}" />
-            <Border Background="{DynamicResource AccentSubtleBrush}"
-                    BorderBrush="{DynamicResource AccentBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="7,1.5"
-                    Margin="8,0,0,0"
-                    VerticalAlignment="Center">
-              <TextBlock Text="Zero-Injection · WGC/D3D11"
-                         FontSize="11"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource AccentBrush}" />
-            </Border>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <controls:GhostGalLogo x:Name="HeaderLogo"
+                                 Width="42"
+                                 Height="42"
+                                 Margin="0,0,12,0"
+                                 VerticalAlignment="Center"
+                                 ToolTip="GhostGal — 零注入悬浮投影外壳" />
+          <StackPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="GhostGal"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         Foreground="{DynamicResource TextPrimaryBrush}" />
+              <Border Background="{DynamicResource AccentSubtleBrush}"
+                      BorderBrush="{DynamicResource AccentBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="7,1.5"
+                      Margin="8,0,0,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="Zero-Injection · WGC/D3D11"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}" />
+              </Border>
+            </StackPanel>
+            <TextBlock Text="选择运行中的原生 Galgame 窗口（双击可直接附着）；管理员提权窗口受 Windows UIPI 隔离限制。"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       FontSize="12"
+                       Margin="0,3,0,0" />
           </StackPanel>
-          <TextBlock Text="选择运行中的原生 Galgame 窗口（双击可直接附着）；管理员提权窗口受 Windows UIPI 隔离限制。"
-                     Foreground="{DynamicResource TextMutedBrush}"
-                     FontSize="12"
-                     Margin="0,3,0,0" />
         </StackPanel>
       </DockPanel>
 
-      <!-- Row 2: Live Search & Count Bar -->
-      <Border Grid.Row="2"
-              Background="{DynamicResource SurfaceCardBrush}"
-              BorderBrush="{DynamicResource BorderSubtleBrush}"
-              BorderThickness="1"
+      <!-- Row 2: Live Search & Count Bar (with Fluent focus border highlight) -->
+      <Border x:Name="SearchBarBorder"
+              Grid.Row="2"
+              Style="{StaticResource GhostGlassCardStyle}"
               CornerRadius="10"
               Padding="11,6"
               Margin="0,0,0,10">
@@ -199,6 +175,8 @@
                      CaretBrush="{DynamicResource AccentBrush}"
                      FontSize="13"
                      VerticalContentAlignment="Center"
+                     GotKeyboardFocus="OnSearchFocusChanged"
+                     LostKeyboardFocus="OnSearchFocusChanged"
                      TextChanged="OnSearchTextChanged" />
             <TextBlock x:Name="TxtSearchPlaceholder"
                        Text="按游戏标题或进程名实时过滤（支持空格多关键词）..."
@@ -310,10 +288,7 @@
 
       <!-- Row 4: Segmented Strategy Cards + WDA Fluent Toggle -->
       <Border Grid.Row="4"
-              Background="{DynamicResource SurfaceCardBrush}"
-              BorderBrush="{DynamicResource BorderSubtleBrush}"
-              BorderThickness="1"
-              CornerRadius="12"
+              Style="{StaticResource GhostGlassCardStyle}"
               Padding="14,12"
               Margin="0,10,0,12">
         <StackPanel>

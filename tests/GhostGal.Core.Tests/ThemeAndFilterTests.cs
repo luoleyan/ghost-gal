@@ -1,3 +1,5 @@
+using GhostGal.Core.Overlay;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
 using Xunit;
 
@@ -51,5 +53,51 @@ public sealed class ThemeAndFilterTests
         bool expected)
     {
         Assert.Equal(expected, CandidateSearchFilter.Matches(processName, title, query));
+    }
+
+    [Fact]
+    public void MotionMath_ComputesBoundedParallaxAndRespectsReducedMotion()
+    {
+        var center = MotionMath.ComputeParallaxOffset(400, 300, 800, 600, maxOffsetPx: 24);
+        Assert.Equal(0.0, center.X, 3);
+        Assert.Equal(0.0, center.Y, 3);
+
+        var farCorner = MotionMath.ComputeParallaxOffset(2000, -500, 800, 600, maxOffsetPx: 24);
+        Assert.Equal(24.0, farCorner.X, 3);
+        Assert.Equal(-24.0, farCorner.Y, 3);
+
+        var degenerate = MotionMath.ComputeParallaxOffset(double.NaN, 100, 0, 0, maxOffsetPx: 24);
+        Assert.Equal(0.0, degenerate.X, 3);
+        Assert.Equal(0.0, degenerate.Y, 3);
+
+        Assert.Equal(0, MotionMath.ScaleDurationMs(220, animationsEnabled: false));
+        Assert.Equal(220, MotionMath.ScaleDurationMs(220, animationsEnabled: true));
+    }
+
+    [Fact]
+    public void ThemeAccentMath_DerivesHarmonizedSecondaryAuroraColor()
+    {
+        var sky = new RgbColor(56, 189, 248);
+        var darkSec = ThemeAccentMath.DeriveSecondaryAuroraAccent(sky, ResolvedTheme.Dark);
+        var lightSec = ThemeAccentMath.DeriveSecondaryAuroraAccent(sky, ResolvedTheme.Light);
+
+        Assert.NotEqual(sky, darkSec);
+        Assert.NotEqual(sky, lightSec);
+        Assert.True(ThemeAccentMath.RelativeLuminance(darkSec.R, darkSec.G, darkSec.B) >= 0.14);
+        Assert.True(ThemeAccentMath.RelativeLuminance(lightSec.R, lightSec.G, lightSec.B) <= 0.45);
+    }
+
+    [Theory]
+    [InlineData(OverlayRunState.Detached, OverlayViewMode.FullVisual, TrayVisualState.Standby)]
+    [InlineData(OverlayRunState.AttachedActive, OverlayViewMode.FullVisual, TrayVisualState.Attached)]
+    [InlineData(OverlayRunState.AttachedActive, OverlayViewMode.CroppedStrip, TrayVisualState.Attached)]
+    [InlineData(OverlayRunState.AttachedActive, OverlayViewMode.TextDisguise, TrayVisualState.Disguise)]
+    [InlineData(OverlayRunState.BossHidden, OverlayViewMode.TextDisguise, TrayVisualState.BossHidden)]
+    public void TrayVisualStateResolver_MapsLifecycleAndViewModeDeterministically(
+        OverlayRunState runState,
+        OverlayViewMode viewMode,
+        TrayVisualState expected)
+    {
+        Assert.Equal(expected, TrayVisualStateResolver.Resolve(runState, viewMode));
     }
 }

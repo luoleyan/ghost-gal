@@ -89,11 +89,22 @@ public partial class App : System.Windows.Application
         _coordinator.RoiCropRequested += ShowRoiCropEditor;
         _coordinator.ControlCenterRequested += ShowControlCenterWindow;
         _coordinator.RunStateChanged += OnCoordinatorRunStateChanged;
+        _coordinator.ViewModeChanged += _ => SyncTrayVisualState();
 
         _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
         _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
 
+        SyncTrayVisualState();
         ShowPickerWindow();
+    }
+
+    private void SyncTrayVisualState()
+    {
+        if (_tray is null || _coordinator is null) return;
+        var state = GhostGal.Core.Theming.TrayVisualStateResolver.Resolve(
+            _coordinator.SessionState.RunState,
+            _coordinator.CurrentViewMode);
+        _tray.UpdateVisualState(state, _coordinator.AttachedTarget?.ProcessName);
     }
 
     private void ShowPickerWindow()
@@ -122,6 +133,7 @@ public partial class App : System.Windows.Application
 
     private void OnCoordinatorRunStateChanged(GhostGal.Core.Overlay.OverlayRunState state)
     {
+        SyncTrayVisualState();
         if (state != GhostGal.Core.Overlay.OverlayRunState.AttachedActive && _roiEditor is not null)
         {
             _roiEditorDismissedByLifecycle = true;

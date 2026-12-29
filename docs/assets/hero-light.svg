@@ -62,28 +62,39 @@
       </circle>
       <text x="29" y="18.5" fill="#334155" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="600" letter-spacing="0.4">ZERO-INJECTION · .NET 10 LTS</text>
 
-      <text x="0" y="92" fill="#0F172A" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.2">GhostGal</text>
-      <text x="266" y="88" fill="#0284C7" font-family="Consolas, ui-monospace, monospace" font-size="16" font-weight="700">M1</text>
+      <g transform="translate(0, 44)">
+        <g transform="scale(0.115)">
+          <rect x="24" y="24" width="464" height="464" rx="112" fill="#0B132B" stroke="#0284C7" stroke-opacity="0.72" stroke-width="10" />
+          <path d="M 160 228 C 160 144 210 98 280 98 C 350 98 400 144 400 228 L 400 340 C 400 364 376 376 360 360 L 348 348 C 337 338 321 338 310 348 L 298 360 C 288 370 272 370 262 360 L 250 348 C 239 338 223 338 212 348 L 200 360 C 184 376 160 364 160 340 Z" fill="#7DD3FC" />
+          <rect x="226" y="186" width="26" height="44" rx="13" fill="#0B132B" />
+          <rect x="308" y="186" width="26" height="44" rx="13" fill="#0B132B" />
+          <rect x="88" y="318" width="336" height="96" rx="26" fill="#0B132B" stroke="#7DD3FC" stroke-width="10" />
+          <rect x="114" y="356" width="210" height="16" rx="8" fill="#38BDF8" />
+          <polygon points="376,356 394,356 385,374" fill="#34D399" />
+        </g>
+        <text x="72" y="48" fill="#0F172A" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="54" font-weight="800" letter-spacing="-1.2">GhostGal</text>
+        <text x="330" y="44" fill="#0284C7" font-family="Consolas, ui-monospace, monospace" font-size="16" font-weight="700">M3</text>
+      </g>
 
       <text x="0" y="130" fill="#334155" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="17" font-weight="500">
-        无边框 · 零注入 · 零回读 GPU 悬浮投影外壳
+        无边框 · 零注入 · 零回读投影 · 文本伪装 OCR 与异步翻译
       </text>
       <text x="0" y="156" fill="#64748B" font-family="Segoe UI, -apple-system, sans-serif" font-size="14">
-        WGC + Direct3D 11 / DirectComposition · Write-Ahead Crash Recovery
+        WGC + Direct3D 11 / DirectComposition · WinRT/ONNX OCR · Peek Visual
       </text>
 
       <g transform="translate(0, 184)">
         <rect x="0" y="0" width="136" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-        <text x="14" y="19.5" fill="#0284C7" font-family="Consolas, monospace" font-size="12" font-weight="700">57.1 MB</text>
+        <text x="14" y="19.5" fill="#0284C7" font-family="Consolas, monospace" font-size="12" font-weight="700">61.2 MB</text>
         <text x="76" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">PWS</text>
 
         <rect x="148" y="0" width="132" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-        <text x="162" y="19.5" fill="#059669" font-family="Consolas, monospace" font-size="12" font-weight="700">0.53%</text>
+        <text x="162" y="19.5" fill="#059669" font-family="Consolas, monospace" font-size="12" font-weight="700">1.05%</text>
         <text x="210" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">CPU</text>
 
         <rect x="292" y="0" width="144" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-        <text x="306" y="19.5" fill="#7C3AED" font-family="Consolas, monospace" font-size="12" font-weight="700">0</text>
-        <text x="322" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">GPU Readbacks</text>
+        <text x="306" y="19.5" fill="#7C3AED" font-family="Consolas, monospace" font-size="12" font-weight="700">8 ms</text>
+        <text x="344" y="19.5" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="11">OCR P95</text>
       </g>
     </g>
 

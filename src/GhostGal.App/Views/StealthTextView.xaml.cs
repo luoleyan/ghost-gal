@@ -38,10 +38,20 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 {
     private static readonly MediaFontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei UI");
     private static readonly MediaFontFamily UiFont = new("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
+    private static readonly SolidColorBrush DarkCommentBrush = CreateFrozenBrush(0x6A, 0x99, 0x55);
+    private static readonly SolidColorBrush LightCommentBrush = CreateFrozenBrush(0x00, 0x80, 0x00);
 
     private DisguiseSkinKind _skin = DisguiseSkinKind.Terminal;
     private TranslationMode _translationMode = TranslationMode.OriginalOnly;
     private IReadOnlyList<DialogueHistoryEntry> _history = [];
+    private long _lastRenderedSequenceId;
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     public event Action? PeekRequested;
     public event Action? AdvanceRequested;
@@ -92,8 +102,16 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public void UpdateDialogue(IReadOnlyList<DialogueHistoryEntry> history)
     {
         _history = history;
+        long latestSeq = history.Count > 0 ? history[^1].SequenceId : 0;
+        bool isNewLine = latestSeq > 0 && latestSeq != _lastRenderedSequenceId;
+        _lastRenderedSequenceId = latestSeq;
+
         RebuildRows();
         HistoryScroll.ScrollToEnd();
+        if (isNewLine)
+        {
+            MotionHelper.AnimateDouble(DialogueLinesControl, OpacityProperty, 1.0, 140, from: 0.55);
+        }
     }
 
     public void SetStatusBanner(string? status, bool isError = false)
@@ -151,7 +169,9 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     break;
             }
 
-            if (!string.IsNullOrWhiteSpace(e.ErrorNote) && string.IsNullOrWhiteSpace(subText))
+            if (_translationMode != TranslationMode.OriginalOnly &&
+                !string.IsNullOrWhiteSpace(e.ErrorNote) &&
+                string.IsNullOrWhiteSpace(subText))
             {
                 subText = $"[译文暂不可用: {e.ErrorNote}]";
             }
@@ -188,10 +208,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     ? $"/// {mainText}"
                     : $"/// <param name=\"{speakerTag}\">{mainText}</param>";
                 string formattedSub = string.IsNullOrWhiteSpace(subText) ? string.Empty : $"/* {subText} */";
-                var commentColor = isDark
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6A, 0x99, 0x55))
-                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x00, 0x80, 0x00));
-                commentColor.Freeze();
+                var commentColor = isDark ? DarkCommentBrush : LightCommentBrush;
 
                 rows.Add(new DisguiseLineRow(
                     LinePrefix: lineNum,

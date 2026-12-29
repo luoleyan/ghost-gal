@@ -290,6 +290,16 @@ public sealed class AppHostIntegrationTests : IDisposable
 
                     picker.RefreshAll();
                     picker.Close();
+
+                    // Verify state-aware GhostGal tray icons render cleanly across all 4 states without handle leaks.
+                    var trayIcons = AppIconFactory.CreateTrayIconSet(sizePx: 32);
+                    Assert.Equal(4, trayIcons.Count);
+                    foreach (var kv in trayIcons)
+                    {
+                        Assert.Equal(32, kv.Value.Width);
+                        Assert.Equal(32, kv.Value.Height);
+                        kv.Value.Dispose();
+                    }
                 }
                 catch (Exception ex)
                 {

@@ -1,8 +1,9 @@
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Media.Animation;
+using System.Windows.Media;
 using GhostGal.App.Theming;
 using GhostGal.Core.Profiles;
+using MediaBrush = System.Windows.Media.Brush;
 
 namespace GhostGal.App.Views;
 
@@ -49,10 +50,7 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
             BadgeWarning.ToolTip = warning;
             if (wasCollapsed)
             {
-                BadgeWarning.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                });
+                MotionHelper.AnimateDouble(BadgeWarning, OpacityProperty, 1.0, 160, from: 0.0);
             }
             else
             {
@@ -76,12 +74,33 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         BtnDisguise.Content = disguised ? "画面" : "伪装";
         BtnDisguise.Style = (Style)FindResource(disguised ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
         BtnPeek.Visibility = disguised ? Visibility.Visible : Visibility.Collapsed;
+
+        string dotKey = mode switch
+        {
+            OverlayViewMode.CroppedStrip => "AccentBrush",
+            OverlayViewMode.TextDisguise => "SecondaryAccentBrush",
+            _ => "SuccessDotBrush",
+        };
+        StatusDot.Fill = (MediaBrush)Resources[dotKey];
+        PulseStatusDot();
     }
 
     public void UpdatePeekVisual(bool peeking)
     {
         BtnPeek.Content = peeking ? "退回" : "闪看";
         BtnPeek.Style = (Style)FindResource(peeking ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
+        if (peeking)
+        {
+            StatusDot.Fill = (MediaBrush)Resources["WarningBorderBrush"];
+            PulseStatusDot();
+        }
+    }
+
+    private void PulseStatusDot()
+    {
+        if (!MotionHelper.AnimationsEnabled) return;
+        MotionHelper.AnimateDouble(StatusDotScale, ScaleTransform.ScaleXProperty, 1.0, 220, from: 1.55);
+        MotionHelper.AnimateDouble(StatusDotScale, ScaleTransform.ScaleYProperty, 1.0, 220, from: 1.55);
     }
 
     private void OnDragAreaMouseDown(object sender, MouseButtonEventArgs e)

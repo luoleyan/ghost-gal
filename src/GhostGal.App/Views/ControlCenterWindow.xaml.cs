@@ -58,6 +58,7 @@ public partial class ControlCenterWindow : Window
         try
         {
             InitializeComponent();
+            Icon = AppIconFactory.GetWpfWindowIcon();
         }
         finally
         {
@@ -76,12 +77,19 @@ public partial class ControlCenterWindow : Window
         RefreshAll();
     }
 
-    private void OnWindowLoaded(object sender, RoutedEventArgs e) => ApplyDwmBackdrop();
+    private void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplyDwmBackdrop();
+        AmbientBackdrop.AttachPointerTracking(this);
+        MotionHelper.PlaySlideFadeIn(ContentHost, offsetY: 8, baseMs: 200);
+        AmbientBackdrop.Nudge(-24, -10, durationMs: 320);
+    }
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         FlushPendingSliderSave();
         CancelPendingRecording(resumeHotkeys: true);
+        AmbientBackdrop.DetachPointerTracking();
         try { _onnxDownloadCts?.Cancel(); } catch { }
         try { _onnxDownloadCts?.Dispose(); } catch { }
         _onnxDownloadCts = null;
@@ -102,12 +110,14 @@ public partial class ControlCenterWindow : Window
                 ApplyThemeVisuals();
                 ApplyDwmBackdrop();
                 RefreshHotkeyRows();
+                AmbientBackdrop.PlayThemeCrossfade();
             });
             return;
         }
         ApplyThemeVisuals();
         ApplyDwmBackdrop();
         RefreshHotkeyRows();
+        AmbientBackdrop.PlayThemeCrossfade();
     }
 
     private void OnCoordinatorChanged(GameProfile? _) => DispatchRefresh();
@@ -384,6 +394,15 @@ public partial class ControlCenterWindow : Window
         if (e.Source == MainTabs)
         {
             CancelPendingRecording(resumeHotkeys: true);
+            if (IsLoaded && AmbientBackdrop is not null)
+            {
+                int idx = Math.Max(0, MainTabs.SelectedIndex);
+                AmbientBackdrop.Nudge((idx - 2) * 26, -8 + ((idx % 2) * 14), durationMs: 300);
+                if (MainTabs.SelectedItem is TabItem { Content: UIElement tabContent })
+                {
+                    MotionHelper.PlaySlideFadeIn(tabContent, offsetY: 7, baseMs: 180);
+                }
+            }
         }
     }
 
@@ -517,6 +536,7 @@ public partial class ControlCenterWindow : Window
     {
         var mode = ThemeManager.Instance.CycleMode();
         _coordinator.PersistThemeMode(mode);
+        HeaderLogo.PlayAccentPulse();
     }
 
     private void OnSwitchFullVisualClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.FullVisual);
