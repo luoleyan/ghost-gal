@@ -35,6 +35,8 @@ public enum HotkeyAction
     HideGameUi = 12,
     OpacityUp = 13,
     OpacityDown = 14,
+    ToggleTextDisguise = 15,
+    PeekVisual = 16,
 }
 
 public sealed record HotkeyBinding(
@@ -88,6 +90,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.BacklogDown, AltOnly, 0x6E /* Num. */),
                 new(HotkeyAction.OpacityUp, AltOnly, 0x6B /* Num+ */),
                 new(HotkeyAction.OpacityDown, AltOnly, 0x6D /* Num- */),
+                new(HotkeyAction.ToggleTextDisguise, AltOnly, 0x6A /* Num* */),
+                new(HotkeyAction.PeekVisual, AltOnly, 0x6F /* Num/ */),
                 new(HotkeyAction.EmergencyRestore, CtrlAltShift, 0x52 /* R */),
             ],
             HotkeyPresetKind.FunctionKeys =>
@@ -105,6 +109,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.HideGameUi, CtrlAlt, 0x77 /* F8 */),
                 new(HotkeyAction.OpacityUp, CtrlAlt, 0x78 /* F9 */),
                 new(HotkeyAction.OpacityDown, CtrlAlt, 0x7A /* F11 */),
+                new(HotkeyAction.ToggleTextDisguise, CtrlAlt, 0x7B /* F12 */),
+                new(HotkeyAction.PeekVisual, AltOnly, 0x74 /* F5 */),
                 new(HotkeyAction.EmergencyRestore, CtrlAltShift, 0x52 /* R */),
             ],
             _ =>
@@ -123,6 +129,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.HideGameUi, CtrlAlt, 0x48 /* H */),
                 new(HotkeyAction.OpacityUp, CtrlAlt, 0xBB /* OemPlus */),
                 new(HotkeyAction.OpacityDown, CtrlAlt, 0xBD /* OemMinus */),
+                new(HotkeyAction.ToggleTextDisguise, CtrlAlt, 0x54 /* T */),
+                new(HotkeyAction.PeekVisual, CtrlAlt, 0x50 /* P */),
             ],
         };
 }

@@ -2,8 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using GhostGal.Core.Geometry;
 using GhostGal.Core.Hotkeys;
+using GhostGal.Core.Ocr;
 using GhostGal.Core.Recovery;
 using GhostGal.Core.Theming;
+using GhostGal.Core.Translation;
 
 namespace GhostGal.Core.Profiles;
 
@@ -128,7 +130,12 @@ public sealed record GameProfile(
     byte DodgedAlpha,
     float DesaturationAmount,
     Dictionary<GameActionType, GameActionBinding> ActionBindings,
-    InputForwardStrategy InputStrategy = InputForwardStrategy.PostMessageOnly)
+    InputForwardStrategy InputStrategy = InputForwardStrategy.PostMessageOnly,
+    OcrEnginePreference OcrEnginePreference = OcrEnginePreference.WinRtBuiltIn,
+    OcrLanguage OcrLanguage = OcrLanguage.Auto,
+    TranslationMode TranslationMode = TranslationMode.OriginalOnly,
+    DisguiseSkinKind ActiveSkin = DisguiseSkinKind.Terminal,
+    bool PeekAutoReturnOnClick = true)
 {
     public static GameProfile CreateDefault(
         string profileKey,
@@ -147,7 +154,12 @@ public sealed record GameProfile(
             DodgedAlpha: 26,
             DesaturationAmount: 0.0f,
             ActionBindings: GameEnginePresets.BuildBindings(preset),
-            InputStrategy: InputForwardStrategy.PostMessageOnly);
+            InputStrategy: InputForwardStrategy.PostMessageOnly,
+            OcrEnginePreference: OcrEnginePreference.WinRtBuiltIn,
+            OcrLanguage: OcrLanguage.Auto,
+            TranslationMode: TranslationMode.OriginalOnly,
+            ActiveSkin: DisguiseSkinKind.Terminal,
+            PeekAutoReturnOnClick: true);
 
     public GameProfile Normalize()
     {
@@ -190,16 +202,21 @@ public sealed record AppSettings(
     int SchemaVersion,
     AppThemeMode ThemeMode,
     HotkeyPresetKind ActiveHotkeyPreset,
-    List<HotkeyBinding> CustomHotkeys)
+    List<HotkeyBinding> CustomHotkeys,
+    TranslationProviderConfig? TranslationConfig = null)
 {
     public const int CurrentSchemaVersion = 1;
+
+    public TranslationProviderConfig EffectiveTranslationConfig =>
+        (TranslationConfig ?? TranslationProviderConfig.CreateDefault()).Normalize();
 
     public static AppSettings CreateDefault() =>
         new(
             SchemaVersion: CurrentSchemaVersion,
             ThemeMode: AppThemeMode.System,
             ActiveHotkeyPreset: HotkeyPresetKind.DefaultSafe,
-            CustomHotkeys: new List<HotkeyBinding>());
+            CustomHotkeys: new List<HotkeyBinding>(),
+            TranslationConfig: TranslationProviderConfig.CreateDefault());
 }
 
 public static class ProfileKeyHelper
