@@ -3,7 +3,9 @@ using GhostGal.App.Hosting;
 using GhostGal.App.Services;
 using GhostGal.App.Theming;
 using GhostGal.App.Views;
+using GhostGal.Core.Geometry;
 using GhostGal.Core.Overlay;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Recovery;
 using GhostGal.Core.Theming;
 using Xunit;
@@ -308,6 +310,143 @@ public sealed class AppHostIntegrationTests : IDisposable
         Assert.True(done.Wait(TimeSpan.FromSeconds(15)), "STA TargetPickerWindow smoke test timed out.");
         staThread.Join(3000);
         if (staException is not null) throw new Exception("TargetPickerWindow UI smoke test failed", staException);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task M2ProfileRoiCropSwitch_KeepInPlaceWarning_BossPauseKey_AndControlCenterSmoke()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-m2.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-m2.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-m2.json");
+        using var target = TestDummyHandle.Start(_tempDir, "--audio-mode=active-silent", "M2Target");
+
+        Exception? staException = null;
+        var done = new ManualResetEventSlim(false);
+
+        var staThread = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            disp.InvokeAsync(async () =>
+            {
+                try
+                {
+                    using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+                    var cand = new CandidateWindowInfo(
+                        target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M2Target", target.ClassName,
+                        TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+
+                    using (var coordinator = new AppLifecycleCoordinator(
+                               journalPath, new WasapiProcessAudioController(), ShellTaskbarTabController.Instance,
+                               profilePath, settingsPath))
+                    {
+                        // 1. KeepInPlace default BossKeyHideTargetWindow=false emits persistent warning.
+                        var attach = coordinator.Attach(cand, StowStrategy.KeepInPlace, host);
+                        Assert.True(attach.Succeeded, attach.ErrorMessage);
+                        Assert.NotNull(coordinator.ActiveWarning);
+                        Assert.Contains("KeepInPlace", coordinator.ActiveWarning!, StringComparison.OrdinalIgnoreCase);
+
+                        // 2. Switching to CroppedStrip without ROI stays FullVisual & fires RoiCropRequested.
+                        bool roiRequested = false;
+                        coordinator.RoiCropRequested += () => roiRequested = true;
+                        Assert.False(coordinator.TrySwitchViewMode(OverlayViewMode.CroppedStrip));
+                        Assert.True(roiRequested);
+                        Assert.Equal(OverlayViewMode.FullVisual, coordinator.CurrentViewMode);
+
+                        // Wait for first frame so renderer knows captured source size.
+                        var dlFrame = DateTime.UtcNow.AddSeconds(3);
+                        while (DateTime.UtcNow < dlFrame && host.Renderer.PresentCount < 2)
+                        {
+                            await Task.Delay(40);
+                        }
+
+                        // 3. Apply DialogueRoi -> switches to CroppedStrip, cropped stage center maps into lower dialogue strip.
+                        var expectedRoi = new NormalizedRect(0.10, 0.72, 0.80, 0.25);
+                        coordinator.ApplyDialogueRoi(expectedRoi, switchToCroppedStrip: true);
+                        Assert.Equal(OverlayViewMode.CroppedStrip, coordinator.CurrentViewMode);
+
+                        var stageSize = host.StageSize;
+                        var mapped = coordinator.MapStagePointToTargetClient(new PixelPoint(stageSize.Width / 2, stageSize.Height / 2));
+                        var nativeClient = TargetWindowInspector.TryGetTargetNativeClientSize(target.Hwnd);
+                        Assert.NotNull(mapped);
+                        Assert.NotNull(nativeClient);
+                        Assert.True(mapped!.Value.Y >= (int)(nativeClient!.Value.Height * 0.65),
+                            $"Cropped click mapped to Y={mapped.Value.Y} out of H={nativeClient.Value.Height}, expected lower dialogue strip.");
+
+                        // 4. Desaturation + Corner teleport + BossPauseKey (VK_ESCAPE = 0x1B).
+                        coordinator.UpdateActiveProfile(p =>
+                        {
+                            var actions = new Dictionary<GameActionType, GameActionBinding>(p.ActionBindings)
+                            {
+                                [GameActionType.BossPauseKey] = GameActionBinding.FromKey(0x1B /* VK_ESCAPE */),
+                            };
+                            return p with { DesaturationAmount = 0.6f, ActionBindings = actions };
+                        });
+                        Assert.Equal(0.6f, host.Renderer.DesaturationAmount, 2);
+                        Assert.True(coordinator.TeleportToNextCorner());
+
+                        // EnterBossHidden must send BossPauseKey (VK_ESCAPE) before pausing/muting.
+                        Assert.True(coordinator.EnterBossHidden());
+                        await Task.Delay(180);
+                        Assert.Contains(0x1B, target.ReadInputLog().KeysDown);
+                        Assert.True(await coordinator.ExitBossHiddenAsync());
+
+                        // 5. ControlCenterWindow & RoiCropEditorWindow UI smoke + theme cycling.
+                        var cc = new ControlCenterWindow(coordinator);
+                        cc.Show();
+                        await Task.Delay(100);
+                        ThemeManager.Instance.SetMode(AppThemeMode.Dark);
+                        await Task.Delay(60);
+                        ThemeManager.Instance.SetMode(AppThemeMode.Light);
+                        await Task.Delay(60);
+                        ThemeManager.Instance.SetMode(AppThemeMode.System);
+                        cc.Close();
+
+                        var stageScreen = host.GetStageScreenRect() ?? new PixelRect(160, 200, 800, 460);
+                        var roiWin = new RoiCropEditorWindow(stageScreen, host.StageSize, host.Renderer.LastSourceSize, expectedRoi);
+                        roiWin.Show();
+                        await Task.Delay(80);
+                        roiWin.Close();
+                        Assert.Null(roiWin.Result);
+
+                        Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+                    }
+
+                    // 6. Re-attach with a fresh coordinator -> persisted DialogueRoi, DesaturationAmount, and ModeBounds reload automatically!
+                    using (var coordinator2 = new AppLifecycleCoordinator(
+                               journalPath, new WasapiProcessAudioController(), ShellTaskbarTabController.Instance,
+                               profilePath, settingsPath))
+                    {
+                        var reattach = coordinator2.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host);
+                        Assert.True(reattach.Succeeded, reattach.ErrorMessage);
+                        Assert.NotNull(coordinator2.ActiveProfile);
+                        Assert.Equal(new NormalizedRect(0.10, 0.72, 0.80, 0.25), coordinator2.ActiveProfile!.DialogueRoi);
+                        Assert.Equal(0.6f, coordinator2.ActiveProfile.DesaturationAmount, 2);
+                        Assert.True(coordinator2.ActiveProfile.ModeBounds.ContainsKey(OverlayViewMode.CroppedStrip));
+                        Assert.Equal(0.6f, host.Renderer.DesaturationAmount, 2);
+
+                        Assert.True(coordinator2.DetachAndRestore().JournalDeleted);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+                finally
+                {
+                    disp.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
+                    done.Set();
+                }
+            });
+
+            System.Windows.Threading.Dispatcher.Run();
+        });
+
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(25)), "STA M2 E2E test timed out.");
+        staThread.Join(3000);
+        if (staException is not null) throw new Exception("M2 E2E integration test failed", staException);
         await Task.CompletedTask;
     }
 }

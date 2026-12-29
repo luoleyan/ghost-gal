@@ -167,9 +167,15 @@ public partial class App : System.Windows.Application
 
     private async Task<int> RunBenchmarkModeAsync(long targetHwnd, string outPath)
     {
-        string tempJournal = Path.Combine(Path.GetTempPath(), $"GhostGal_Bench_{Guid.NewGuid():N}.json");
+        string runId = Guid.NewGuid().ToString("N");
+        string tempJournal = Path.Combine(Path.GetTempPath(), $"GhostGal_Bench_{runId}.json");
+        string tempProfiles = Path.Combine(Path.GetTempPath(), $"GhostGal_Bench_Profiles_{runId}.json");
+        string tempSettings = Path.Combine(Path.GetTempPath(), $"GhostGal_Bench_Settings_{runId}.json");
         using var host = new NativeOverlayWindowHost(x: 180, y: 180, width: 640, height: 420);
-        using var coordinator = new AppLifecycleCoordinator(tempJournal);
+        using var coordinator = new AppLifecycleCoordinator(
+            tempJournal,
+            profileStorePath: tempProfiles,
+            settingsStorePath: tempSettings);
         try
         {
             var identity = TargetWindowInspector.TryCaptureIdentity(targetHwnd)
@@ -244,6 +250,8 @@ public partial class App : System.Windows.Application
         {
             try { coordinator.DetachAndRestore(); } catch { }
             if (File.Exists(tempJournal)) { try { File.Delete(tempJournal); } catch { } }
+            if (File.Exists(tempProfiles)) { try { File.Delete(tempProfiles); } catch { } }
+            if (File.Exists(tempSettings)) { try { File.Delete(tempSettings); } catch { } }
         }
     }
 

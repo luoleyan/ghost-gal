@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **M2 Crop, Profiles & Input Ergonomics (`feat/m2-crop-profiles-ergonomics`)**：
+  - 按游戏持久化配置档（`GameProfile`/`ProfileStore`）与应用设置存储（`AppSettings`/`AppSettingsStore`），原子写盘 + 损坏文件 `.corrupt.*` 自动备份回退；`NormalizedRect` `[JsonConstructor]` 与边界校验强化、`PathSanitizer` UNC/根目录路径脱敏。
+  - 零回读实时 ROI 裁切编辑器（`RoiCropEditorWindow`）、`FullVisual` ↔ `CroppedStrip` 视图切换与独立窗口几何记忆、裁切态点击/滚轮精确逆映射，以及 `CropBlit.hlsl` 2-ALU GPU 低饱和度滤镜。
+  - Windows 11 Mica/Fluent `ControlCenterWindow`（4 标签页）、3 套零冲突全局热键预设（安全默认 / 小键盘 / F 键）、暂停全局热键的单键录键器与实时冲突/系统 `1409` 高亮。
+  - `MonitorEnumerator`（PerMonitorV2 物理显示器枚举）、顺时针四角瞬移、跨屏等比切换、拖曳停靠 16px 边缘磁吸、4 套引擎 Tier 1 `PostMessage` 动作映射与可选 `BossPauseKey` 老板键前补发暂停键。
+  - 合并 6 项 M1 遗留加固：`GlobalHotkeyService` ID 归零、`ShellTaskbarTabController` 5s 有界 STA 隔离、`WgcCaptureSession` 暂停态存活定时器二次校验、`NativeOverlayWindowHost` 启动无闪现/DPI 缩放边框/顶栏显隐，以及 `KeepInPlace` 持续风险告警。
+  - 自动化测试与 Release 校准：`GhostGal.Core.Tests` 51/51、`GhostGal.Platform.Win32.Tests` 25/25、Release Private Working Set `64.63 MB`、稳态多核 CPU `0.87%`（详见 `docs/superpowers/m2/m2-verification-report.md`）。
 - 仓库开源治理文档与开发规范：`LICENSE` (GPL-3.0)、中英双语 `README.md` / `README.en.md`（含明暗主题自适应动效 SVG Hero 与 Mermaid 架构图）、`CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`、`.gitattributes`、`.editorconfig` 及 `.github/` PR/Issue 模板。
 - 客户端 Fluent UI 与系统主题升级：`ThemeResolver`/`ThemeAccentMath`/`CandidateSearchFilter` 纯核心逻辑（+11 项单测）、原生 DWM 深浅标题栏/圆角/Windows 11 Mica 材质支持（`SystemThemeInterop`）、卡片化带实时搜索的 `TargetPickerWindow`、毛玻璃悬浮顶栏 `OverlayChromeControl` 与零常驻开销事件驱动微动效（Release 复测 Private Working Set `57.14 MB`、稳态多核 CPU `0.53%`）。
 

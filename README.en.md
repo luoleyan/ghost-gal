@@ -13,8 +13,8 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
-[![Private Working Set: 57.1 MB](https://img.shields.io/badge/Release%20PWS-57.1%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
-[![Steady CPU: 0.53%](https://img.shields.io/badge/Steady%20CPU-0.53%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Private Working Set: 64.6 MB](https://img.shields.io/badge/Release%20PWS-64.6%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Steady CPU: 0.87%](https://img.shields.io/badge/Steady%20CPU-0.87%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 
 <p>
   <a href="#30-second-quick-start">Quick Start</a> ·
@@ -46,8 +46,8 @@
       Plain Win32 <code>WS_EX_LAYERED</code> top-level host (strictly no <code>CS_OWNDC</code>, no WPF <code>AllowsTransparency</code>) with Windows Dark/Light theme &amp; accent sync, Windows 11 native rounded corners and Mica backdrop, and PerMonitorV2 DPI scaling.
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 Zero-Readback GPU Pipeline</h3>
-      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback. Frames remain exclusively in GPU memory; calibrated Release footprint: <code>57.14 MB</code> Private Working Set and <code>0.53%</code> steady multi-core CPU.
+      <h3>⚡ WGC + D3D11 Zero-Readback GPU Pipeline &amp; ROI Crop</h3>
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, live zero-readback <strong>ROI Crop Editor</strong> (<code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated Release footprint: <code>64.63 MB</code> Private Working Set and <code>0.87%</code> steady multi-core CPU.
     </td>
   </tr>
   <tr>
@@ -95,6 +95,12 @@ Registered exclusively via standard Win32 `RegisterHotKey`; conflicts degrade no
 | **Backlog Scroll Up** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | Wheel-up message at target client center |
 | **Backlog Scroll Down** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | Wheel-down message at target client center |
 | **Emergency Full Restore** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | Detach and restore target window/audio to `OriginalSnapshot` |
+| **Toggle Cropped Strip** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Switch between `FullVisual` and `CroppedStrip` (opens ROI editor if unset) |
+| **Corner Teleport / Next Monitor** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>M</kbd> | Cycle screen corners clockwise or move proportionally across monitors |
+| **Auto / Skip / Hide Game UI** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> / <kbd>S</kbd> / <kbd>H</kbd> | Dispatch per-game Tier 1 `PostMessage` engine action bindings |
+| **Opacity Step (+10% / -10%)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | Adjust normal overlay opacity and persist to active game profile |
+
+> Switch between **Default Safe / Numpad (`Alt+Num`) / Function Keys (`Alt+F6~F12`)** presets or record custom chords with live conflict highlighting inside **Control Center → Hotkeys & Presets**.
 
 ---
 
@@ -121,14 +127,14 @@ flowchart LR
 
 | Metric | Measured Release (`GhostGal.App.exe`) | Spec Budget | Status |
 |---|---|---|---|
-| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`57.14 MB`** | `45–75 MB` | Within Budget |
-| **Managed GC Heap** | **`3.76 MB`** | — | Healthy |
-| **Steady Multi-Core CPU%** | **`0.53%`** | `< 2%` | Within Budget |
+| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`64.63 MB`** | `45–75 MB` | Within Budget |
+| **Managed GC Heap** | **`4.29 MB`** | — | Healthy |
+| **Steady Multi-Core CPU%** | **`0.87%`** | `< 2%` | Within Budget |
 | **D3D11 Present Errors / GPU Readbacks** | `0` errors / `0` readbacks (`DirectComposition`) | `0` / `0` | Pass |
-| **Automated Build & Tests** | Debug & Release `0` warnings · Core `40/40` · Win32/UI `19` integration tests | Pass | Pass |
+| **Automated Build & Tests** | Debug & Release `0` warnings · Core `51/51` · Win32/UI `25/25` | Pass | Pass |
 
 > [!NOTE]
-> **Scope Honesty**: All metrics above were measured against self-owned `GhostGal.TestDummy` (full details in [docs/superpowers/m1/m1-verification-report.md](./docs/superpowers/m1/m1-verification-report.md)). Interactive real-Galgame 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing under Snipping Tool / OBS / meeting share, and multi-monitor cross-DPI checks remain explicitly marked `NotExecuted`.
+> **Scope Honesty**: The latest M2 calibration above was measured against self-owned `GhostGal.TestDummy` (see [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md) and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Interactive real-Galgame dialogue clicking, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing under Snipping Tool / OBS / meeting share, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
 
 ---
 
@@ -154,7 +160,7 @@ dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
 |---|---|---|
 | **Phase 0 Spikes** | Completed & Archived (`spikes/`) | WGC stowing, Win32/WPF/D3D11 composition, cross-process crash recovery, WASAPI & multi-DPI input spikes |
 | **M1: Core Visual Projection MVP** | **Merged to `main`** | Target discovery & attach, 3 stow strategies + crash recovery, WGC + D3D11 zero-readback projection, click-through/dodge/topmost/Boss Key/tray, system theme sync & Release calibration |
-| **M2: Crop, Profiles & Ergonomics** | Planned | ROI crop editor, `FullVisual`/`CroppedStrip` toggle, hotkey recorder, corner teleport, multi-monitor switch, per-game profiles, opt-in Tier 2 keyboard fallback |
+| **M2: Crop, Profiles & Ergonomics** | **Completed (`feat/m2-crop-profiles-ergonomics`)** | Zero-readback ROI crop editor, `FullVisual`/`CroppedStrip` per-mode geometry, GPU desaturation filter, Fluent Control Center, 3 hotkey presets + recorder & conflict highlighting, corner teleport / multi-monitor / edge snap, per-game profiles & 4 engine presets (experimental Tier 2 `SendInput` remains deferred — zero `SendInput` in `src/`) |
 | **M3: Text Disguise OCR & Translation** | Planned | 8Hz event-driven ROI diff, CJK WinRT & ONNX OCR, async multi-provider translation + cache, terminal/code/doc disguise skins, Peek Visual |
 
 ---

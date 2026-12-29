@@ -42,8 +42,16 @@ public partial class ControlCenterWindow : Window
 
     public ControlCenterWindow(AppLifecycleCoordinator coordinator)
     {
-        InitializeComponent();
         _coordinator = coordinator;
+        _suppressControlEvents = true;
+        try
+        {
+            InitializeComponent();
+        }
+        finally
+        {
+            _suppressControlEvents = false;
+        }
 
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
         _coordinator.ProfileChanged += OnCoordinatorChanged;
@@ -496,7 +504,7 @@ public partial class ControlCenterWindow : Window
 
     private void OnNormalAlphaChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtNormalAlphaValue is null) return;
         byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 38, 255);
         TxtNormalAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
         _coordinator.UpdateActiveProfile(p => p with { NormalAlpha = val });
@@ -504,7 +512,7 @@ public partial class ControlCenterWindow : Window
 
     private void OnDodgedAlphaChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDodgedAlphaValue is null) return;
         byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 13, 200);
         TxtDodgedAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
         _coordinator.UpdateActiveProfile(p => p with { DodgedAlpha = val });
@@ -512,7 +520,7 @@ public partial class ControlCenterWindow : Window
 
     private void OnDesaturationChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDesatValue is null) return;
         float amount = (float)Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
         TxtDesatValue.Text = $"{Math.Round(amount * 100.0):F0}%";
         _coordinator.UpdateActiveProfile(p => p with { DesaturationAmount = amount });
@@ -520,14 +528,14 @@ public partial class ControlCenterWindow : Window
 
     private void OnExcludeCaptureChanged(object sender, RoutedEventArgs e)
     {
-        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
         bool exclude = ChkExcludeCapture.IsChecked == true;
         _coordinator.UpdateActiveProfile(p => p with { ExcludeFromCapture = exclude });
     }
 
     private void OnBossHideTargetChanged(object sender, RoutedEventArgs e)
     {
-        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
         bool hide = ChkBossHideTarget.IsChecked == true;
         _coordinator.UpdateActiveProfile(p => p with { BossKeyHideTargetWindow = hide });
     }

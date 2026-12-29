@@ -10,6 +10,13 @@
         Background="#01000000"
         Cursor="Cross"
         KeyDown="OnWindowKeyDown">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/GhostGal.App;component/Theming/GhostGalStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
   <Grid x:Name="RootGrid">
     <!-- Live translucent scrim with clear cutout around dragged ROI (zero GPU readbacks) -->
     <Path x:Name="ScrimPath"
