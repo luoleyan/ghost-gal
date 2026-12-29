@@ -8,7 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **M2 Crop, Profiles & Input Ergonomics (`feat/m2-crop-profiles-ergonomics`)**：
+- **M3 Text Disguise OCR, Async Translation & Peek Visual (`feat/m3-ocr-translate-disguise`)**：
+  - 隔离的 8Hz 局部 ROI 灰度 L1 差分采样器（`RoiDiffSampler` + `RoiDiffDebounceMachine`），仅在 `TextDisguise` 启用，Layer 1 渲染器 `D3D11ProjectionRenderer.cs` 严格保持零 `Staging`/`CopyResource`/`Map` 回读；支持 200ms 去抖与 `AdvanceNext` 快速探针。
+  - 双横排 ADV OCR 引擎（`GhostGal.OcrAndTranslate`）：内置零额外内存开销的 Windows `WinRtOcrEngine`（50 样本实测 P50 `4 ms` / P95 `8 ms`），以及按需懒加载、切离 60 秒自动卸载的纯 CPU `OnnxOcrEngine`（`Microsoft.ML.OnnxRuntime 1.22.0` + 纯 C# `OnnxPostProcessMath` + ModelScope 主镜像 / GitHub 备用 / 离线目录 SHA-256 校验 `OnnxModelManager`）。
+  - 零 NuGet 原生 Win32 DPAPI（`CurrentUser`）密钥存储（`DpapiSecretStore`）与可插拔异步翻译管线（`OriginalOnly` / OpenAI 兼容 / DeepL / Ollama），具备 `BoundedCapacity=1, DropOldest` 最新优先取消策略、7 维上下文感知缓存键（512 条 LRU）、打字机前缀稳态合并（`DialogueStabilizer`）及错误脱敏防密钥泄露。
+  - 3 套办公伪装皮肤（`StealthTextView`：终端构建日志 `Terminal` / 代码文档注释 `IdeComment` / 极简阅读条 `MinimalReader`）作为惰性 Child 3 WPF `HwndSource` 挂载到无 `AllowsTransparency`/`CS_OWNDC` 的 `NativeOverlayWindowHost`，附本地 200 条对话历史抽屉。
+  - `Peek Visual` 闪看选分支切换（`Ctrl+Alt+P`）：瞬间展开 `FullVisual` 并临时解除穿透，点击分支经 Tier 1 `PostMessage` 转发后 `150ms` 自动切回伪装与穿透锁（可在控制中心关闭以便存档/菜单操作）；老板键立刻中止 Peek、停止 ROI 采样并取消在途 OCR 与翻译。
+  - 控制中心新增 **OCR 与翻译** 第 4 标签页，热键系统新增 `ToggleTextDisguise` (`Ctrl+Alt+T`) 与 `PeekVisual` (`Ctrl+Alt+P`)，并合并全部 7 项 M2 遗留细微改进（重复热键草稿保护、无配置档选窗重置、动态热键标签、`0xA0..0xA5` 修饰键格式化、`PerMonitorV2` 包装、`DetachAndRestore` 告警清理、移除未用 `MONITORINFOEXW`）。
+  - 自动化测试与 Release 校准：Debug & Release `0` 警告、全部 3 个测试套件 `100/100` 通过（Core `60/60`、OCR/Trans `8/8`、Win32/E2E `32/32`）、Release Layer 1 Private Working Set `61.15 MB`、稳态多核 CPU `1.05%`（详见 `docs/superpowers/m3/m3-verification-report.md`）。
+- **M2 Crop, Profiles & Input Ergonomics (`46727b5`, PR #2)**：
   - 按游戏持久化配置档（`GameProfile`/`ProfileStore`）与应用设置存储（`AppSettings`/`AppSettingsStore`），原子写盘 + 损坏文件 `.corrupt.*` 自动备份回退；`NormalizedRect` `[JsonConstructor]` 与边界校验强化、`PathSanitizer` UNC/根目录路径脱敏。
   - 零回读实时 ROI 裁切编辑器（`RoiCropEditorWindow`）、`FullVisual` ↔ `CroppedStrip` 视图切换与独立窗口几何记忆、裁切态点击/滚轮精确逆映射，以及 `CropBlit.hlsl` 2-ALU GPU 低饱和度滤镜。
   - Windows 11 Mica/Fluent `ControlCenterWindow`（4 标签页）、3 套零冲突全局热键预设（安全默认 / 小键盘 / F 键）、暂停全局热键的单键录键器与实时冲突/系统 `1409` 高亮。

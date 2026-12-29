@@ -13,8 +13,9 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
-[![Private Working Set: 64.6 MB](https://img.shields.io/badge/Release%20PWS-64.6%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
-[![Steady CPU: 0.87%](https://img.shields.io/badge/Steady%20CPU-0.87%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Private Working Set: 61.2 MB](https://img.shields.io/badge/Release%20PWS-61.2%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Steady CPU: 1.05%](https://img.shields.io/badge/Steady%20CPU-1.05%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-0EA5E9.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 
 <p>
   <a href="#30-second-quick-start">Quick Start</a> ·
@@ -33,7 +34,7 @@
 `GhostGal` is a Windows 10/11 C# (`.NET 10 LTS`) borderless floating visual projection shell inspired by [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv). Built on **Windows Graphics Capture (WGC)** and a **zero-readback Direct3D 11 / DirectComposition** GPU pipeline, it projects any native windowed Galgame (Steam or local `.exe`) into a low-overhead click-through overlay with background stowing, Boss Key control, per-process WASAPI muting, and write-ahead crash recovery.
 
 > [!IMPORTANT]
-> **Hard Engineering Red Lines**: `src/` contains **zero** DLL injection, DX/Vulkan hooks, `ReadProcessMemory`/`WriteProcessMemory`, low-level input hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`), `SendInput`, or `GWLP_HWNDPARENT`. `src/GhostGal.Capture/` contains **zero** `ResourceUsage.Staging`, `CopyResource`, or GPU→CPU `Map` readbacks.
+> **Hard Engineering Red Lines**: `src/` contains **zero** DLL injection, DX/Vulkan hooks, `ReadProcessMemory`/`WriteProcessMemory`, low-level input hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`), `SendInput`, or `GWLP_HWNDPARENT`. The Layer 1 renderer (`D3D11ProjectionRenderer.cs`) contains **zero** `ResourceUsage.Staging`, `CopyResource`, or GPU→CPU `Map` readbacks; ROI-only 8Hz sampling lives strictly in isolated `RoiDiffSampler` and runs only while Layer 2 `TextDisguise` is active.
 
 ---
 
@@ -46,8 +47,18 @@
       Plain Win32 <code>WS_EX_LAYERED</code> top-level host (strictly no <code>CS_OWNDC</code>, no WPF <code>AllowsTransparency</code>) with Windows Dark/Light theme &amp; accent sync, Windows 11 native rounded corners and Mica backdrop, and PerMonitorV2 DPI scaling.
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 Zero-Readback GPU Pipeline &amp; ROI Crop</h3>
-      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, live zero-readback <strong>ROI Crop Editor</strong> (<code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated Release footprint: <code>64.63 MB</code> Private Working Set and <code>0.87%</code> steady multi-core CPU.
+      <h3>⚡ WGC + D3D11 Zero-Readback Pipeline &amp; ROI Crop</h3>
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, live zero-readback <strong>ROI Crop Editor</strong> (<code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated Release Layer 1 footprint: <code>61.15 MB</code> Private Working Set and <code>1.05%</code> steady multi-core CPU.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🕵️ 8Hz Diff OCR, Async Translation &amp; 3 Office Disguise Skins</h3>
+      Isolated <code>TextDisguise</code>-only 8Hz ROI diff + 200ms debounce, built-in Windows <strong>WinRT OCR</strong> (50-sample P95 <code>8 ms</code>) + lazy-loaded <strong>ONNX PP-OCR</strong> (auto-unloads after 60s idle), <code>OriginalOnly</code> / OpenAI-compatible / DeepL / Ollama async translation with DPAPI-encrypted keys &amp; 7-part context cache, and Terminal / IDE Comment / Minimal Reader skins.
+    </td>
+    <td width="50%" valign="top">
+      <h3>👀 Peek Visual Flash-and-Click &amp; Full Boss Key Abort</h3>
+      Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> in Text Disguise to expand to full game visuals and unlock click-through for branching choices, auto-returning after <code>150ms</code> on click; Boss Key immediately aborts Peek, stops ROI sampling, cancels in-flight translation, and drains WGC.
     </td>
   </tr>
   <tr>
@@ -96,6 +107,8 @@ Registered exclusively via standard Win32 `RegisterHotKey`; conflicts degrade no
 | **Backlog Scroll Down** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | Wheel-down message at target client center |
 | **Emergency Full Restore** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> | Detach and restore target window/audio to `OriginalSnapshot` |
 | **Toggle Cropped Strip** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Switch between `FullVisual` and `CroppedStrip` (opens ROI editor if unset) |
+| **Toggle Text Disguise** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Switch to `TextDisguise` (8Hz ROI diff + OCR + async translation + office skin) |
+| **Peek Visual Flash** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Temporarily expand to full game visuals for branching clicks, auto-returning after 150ms |
 | **Corner Teleport / Next Monitor** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>M</kbd> | Cycle screen corners clockwise or move proportionally across monitors |
 | **Auto / Skip / Hide Game UI** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> / <kbd>S</kbd> / <kbd>H</kbd> | Dispatch per-game Tier 1 `PostMessage` engine action bindings |
 | **Opacity Step (+10% / -10%)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | Adjust normal overlay opacity and persist to active game profile |
@@ -127,14 +140,15 @@ flowchart LR
 
 | Metric | Measured Release (`GhostGal.App.exe`) | Spec Budget | Status |
 |---|---|---|---|
-| **Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`64.63 MB`** | `45–75 MB` | Within Budget |
-| **Managed GC Heap** | **`4.29 MB`** | — | Healthy |
-| **Steady Multi-Core CPU%** | **`0.87%`** | `< 2%` | Within Budget |
-| **D3D11 Present Errors / GPU Readbacks** | `0` errors / `0` readbacks (`DirectComposition`) | `0` / `0` | Pass |
-| **Automated Build & Tests** | Debug & Release `0` warnings · Core `53/53` · Win32/UI `27/27` | Pass | Pass |
+| **Layer 1 Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`61.15 MB`** (0 MB lazy ONNX overhead) | `45–75 MB` | Within Budget |
+| **Layer 1 Managed GC Heap** | **`4.31 MB`** | — | Healthy |
+| **Layer 1 Steady Multi-Core CPU%** | **`1.05%`** | `< 2%` | Within Budget |
+| **WinRT OCR Latency (50 Samples)** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | Well Within Budget |
+| **Layer 1 GPU Readbacks / 2.5s Static Hold Extra OCR** | `0` readbacks / `0` extra triggers | `0` / `0` | Pass |
+| **Automated Build & Tests** | Debug & Release `0` warnings · Core `60/60` · OCR/Trans `8/8` · Win32/E2E `32/32` | `100/100` | Pass |
 
 > [!NOTE]
-> **Scope Honesty**: The latest M2 calibration above was measured against self-owned `GhostGal.TestDummy` (see [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md) and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Interactive real-Galgame dialogue clicking, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing under Snipping Tool / OBS / meeting share, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
+> **Scope Honesty**: The latest M3 calibration above was measured against self-owned `GhostGal.TestDummy` and live Windows 11 WinRT OCR (see [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Stylized commercial Galgame raw OCR accuracy, downloaded external ONNX model inference memory curves, live paid cloud translation API calls, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
 
 ---
 
@@ -160,8 +174,8 @@ dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
 |---|---|---|
 | **Phase 0 Spikes** | Completed & Archived (`spikes/`) | WGC stowing, Win32/WPF/D3D11 composition, cross-process crash recovery, WASAPI & multi-DPI input spikes |
 | **M1: Core Visual Projection MVP** | **Merged to `main`** | Target discovery & attach, 3 stow strategies + crash recovery, WGC + D3D11 zero-readback projection, click-through/dodge/topmost/Boss Key/tray, system theme sync & Release calibration |
-| **M2: Crop, Profiles & Ergonomics** | **Completed (`feat/m2-crop-profiles-ergonomics`)** | Zero-readback ROI crop editor, `FullVisual`/`CroppedStrip` per-mode geometry, GPU desaturation filter, Fluent Control Center, 3 hotkey presets + recorder & conflict highlighting, corner teleport / multi-monitor / edge snap, per-game profiles & 4 engine presets (experimental Tier 2 `SendInput` remains deferred — zero `SendInput` in `src/`) |
-| **M3: Text Disguise OCR & Translation** | Planned | 8Hz event-driven ROI diff, CJK WinRT & ONNX OCR, async multi-provider translation + cache, terminal/code/doc disguise skins, Peek Visual |
+| **M2: Crop, Profiles & Ergonomics** | **Merged to `main`** | Zero-readback ROI crop editor, `FullVisual`/`CroppedStrip` per-mode geometry, GPU desaturation filter, Fluent Control Center, 3 hotkey presets + recorder & conflict highlighting, corner teleport / multi-monitor / edge snap, per-game profiles & 4 engine presets |
+| **M3: Text Disguise OCR & Translation** | **Completed (`feat/m3-ocr-translate-disguise`)** | Isolated 8Hz ROI diff sampler, horizontal CJK WinRT & lazy ONNX PP-OCR, DPAPI-encrypted async translation (4 backends + 7-part context cache), Terminal/IDE/Minimal office disguise skins, Peek Visual flash-and-click with 150ms auto-return |
 
 ---
 

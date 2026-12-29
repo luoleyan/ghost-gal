@@ -43,6 +43,8 @@ internal static class Program
         string? logPath = GetArg(args, "--log");
         string? readyPath = GetArg(args, "--ready");
         string audioMode = GetArg(args, "--audio-mode") ?? "none";
+        bool dialogueScript = args.Contains("--dialogue-script", StringComparer.OrdinalIgnoreCase);
+        string? dialogueText = GetArg(args, "--dialogue-text");
         bool rejectToolWindow = args.Contains("--reject-toolwindow", StringComparer.OrdinalIgnoreCase);
         bool rejectAppWindow = args.Contains("--reject-appwindow", StringComparer.OrdinalIgnoreCase);
         bool rejectMinimize = args.Contains("--reject-minimize", StringComparer.OrdinalIgnoreCase);
@@ -52,7 +54,10 @@ internal static class Program
         int h = ParseInt(GetArg(args, "--height"), 480);
 
         ApplicationConfiguration.Initialize();
-        using var form = new DummyTargetForm(title, logPath, readyPath, audioMode, rejectToolWindow, rejectAppWindow, rejectMinimize, x, y, w, h);
+        using var form = new DummyTargetForm(
+            title, logPath, readyPath, audioMode,
+            rejectToolWindow, rejectAppWindow, rejectMinimize,
+            dialogueScript, dialogueText, x, y, w, h);
         Application.Run(form);
         return 0;
     }
@@ -153,6 +158,8 @@ internal sealed class DummyTargetForm : Form
     private readonly bool _rejectToolWindow;
     private readonly bool _rejectAppWindow;
     private readonly bool _rejectMinimize;
+    private readonly bool _dialogueScriptMode;
+    private readonly string[] _scriptLines;
     private readonly System.Windows.Forms.Timer _animTimer;
     private readonly List<DummyClickEvent> _clicks = [];
     private readonly List<int> _keysDown = [];
@@ -160,6 +167,7 @@ internal sealed class DummyTargetForm : Form
 
     private SilentWasapiHost? _audioHost;
     private int _frameCounter;
+    private int _dialogueIndex;
     private bool _audioCreated;
     private string? _audioError;
 
@@ -178,6 +186,8 @@ internal sealed class DummyTargetForm : Form
         bool rejectToolWindow,
         bool rejectAppWindow,
         bool rejectMinimize,
+        bool dialogueScriptMode,
+        string? dialogueText,
         int x,
         int y,
         int width,
@@ -189,6 +199,15 @@ internal sealed class DummyTargetForm : Form
         _rejectToolWindow = rejectToolWindow;
         _rejectAppWindow = rejectAppWindow;
         _rejectMinimize = rejectMinimize;
+        _dialogueScriptMode = dialogueScriptMode || !string.IsNullOrWhiteSpace(dialogueText);
+        _scriptLines = !string.IsNullOrWhiteSpace(dialogueText)
+            ? [dialogueText]
+            :
+            [
+                "今天的晚风真温柔，我们一起去海边吧。",
+                "星光下的约定，我永远都不会忘记。",
+                "明日の放課後、図書館で会いましょう。",
+            ];
 
         Text = title;
         StartPosition = FormStartPosition.Manual;
@@ -267,6 +286,10 @@ internal sealed class DummyTargetForm : Form
         else if (m.Msg == WM_KEYDOWN)
         {
             _keysDown.Add((int)(m.WParam.ToInt64() & 0xFFFF));
+            if (_dialogueScriptMode && _scriptLines.Length > 1)
+            {
+                _dialogueIndex = (_dialogueIndex + 1) % _scriptLines.Length;
+            }
             PersistSnapshot(_logPath);
             Invalidate();
         }
@@ -300,6 +323,27 @@ internal sealed class DummyTargetForm : Form
         }
 
         int dlgY = (int)(h * 0.72);
+        if (_dialogueScriptMode)
+        {
+            // Keep the bottom dialogue ROI strictly static (crisp high-contrast ADV box)
+            // while upper background continues animating to prove ROI isolation!
+            int boxX = Math.Max(16, (int)(w * 0.04));
+            int boxW = Math.Max(40, w - boxX * 2);
+            int boxH = Math.Max(40, h - dlgY - 12);
+            using var cardBrush = new SolidBrush(Color.White);
+            g.FillRectangle(cardBrush, boxX, dlgY, boxW, boxH);
+            using var borderPen = new Pen(Color.FromArgb(40, 50, 70), 2f);
+            g.DrawRectangle(borderPen, boxX, dlgY, boxW, boxH);
+
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            string line = _scriptLines[_dialogueIndex % _scriptLines.Length];
+            using var advFont = new Font("Microsoft YaHei UI", 22f, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var advBrush = new SolidBrush(Color.Black);
+            var layoutRect = new RectangleF(boxX + 16, dlgY + 18, Math.Max(20, boxW - 32), Math.Max(20, boxH - 28));
+            g.DrawString(line, advFont, advBrush, layoutRect);
+            return;
+        }
+
         using (var dlgBrush = new SolidBrush(Color.FromArgb(210, 16, 20, 32)))
         {
             g.FillRectangle(dlgBrush, 20, dlgY, Math.Max(10, w - 40), Math.Max(10, h - dlgY - 16));
