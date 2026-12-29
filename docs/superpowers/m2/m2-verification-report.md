@@ -36,8 +36,8 @@
 |---|---|---|
 | **Debug Solution Build** | `dotnet build GhostGal.sln -c Debug --no-restore` (7 projects) | **Pass** (`0 warnings`, `0 errors`) |
 | **Release Solution Build** | `dotnet build GhostGal.sln -c Release --no-restore` (7 projects) | **Pass** (`0 warnings`, `0 errors`) |
-| **Core Unit Tests (Release)** | `GhostGal.Core.Tests` | **Pass** (**51 / 51** passed, `0` failed, `0` skipped) |
-| **Win32 / WGC / UI E2E Integration Tests (Release)** | `GhostGal.Platform.Win32.Tests` (includes `M2PlatformAndShaderTests` 5/5 & `AppHostIntegrationTests` M2 E2E) | **Pass** (**25 / 25** passed, `0` failed, `0` skipped) |
+| **Core Unit Tests (Release)** | `GhostGal.Core.Tests` | **Pass** (**53 / 53** passed, `0` failed, `0` skipped) |
+| **Win32 / WGC / UI E2E Integration Tests (Release)** | `GhostGal.Platform.Win32.Tests` (includes `M2PlatformAndShaderTests` 6/6, `AppHostIntegrationTests` M2 E2E & Pro-review fix regressions) | **Pass** (**27 / 27** passed, `0` failed, `0` skipped) |
 | **Zero-Injection & Zero-`SendInput` Static Audit** | Regex scan over `src/` (`*.cs`, `*.txt`, `*.hlsl`) | **Pass** (`0` code hits; 3 invariant comments only) |
 | **Zero GPU→CPU Readback Static Audit** | Regex scan over `src/GhostGal.Capture/` (`ResourceUsage.Staging`, `CopyResource`, `.Map(`, `MapSubresource`) | **Pass** (`0` code hits; 1 invariant doc comment only) |
 | **Archived `spikes/` Integrity** | `git diff --name-only main..HEAD -- spikes` | **Pass** (`EMPTY`) |

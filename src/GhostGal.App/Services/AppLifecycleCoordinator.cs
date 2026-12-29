@@ -16,6 +16,12 @@ namespace GhostGal.App.Services;
 
 public sealed record AttachResult(bool Succeeded, string? Warning, string? ErrorMessage);
 
+public sealed record RoiEditOverlaySnapshot(
+    OverlayViewMode PriorMode,
+    PixelRect? PriorBounds,
+    NormalizedRect? PriorCrop,
+    bool ExpandedForEdit);
+
 /// <summary>
 /// Coordinates GhostGal runtime lifecycle across M1 + M2:
 /// - Startup unresolved-journal guard & resilient profile/settings loading
@@ -391,11 +397,11 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
         else if (mode == OverlayViewMode.CroppedStrip && currentBounds.HasValue)
         {
-            var cur = currentBounds.Value;
-            int stripH = Math.Clamp((int)Math.Round(cur.Width * 0.28) + _host.ChromeHeightPx, 150, 260);
-            int top = Math.Max(0, cur.Bottom - stripH);
-            var proposed = new PixelRect(cur.Left, top, cur.Right, top + stripH);
-            _host.SetBounds(ClampBoundsToActiveMonitors(proposed));
+            var workArea = MonitorEnumerator.TryGetMonitorForWindow(_host.TopHwnd)?.WorkArea
+                ?? TargetWindowInspector.TryGetMonitorWorkArea(_host.TopHwnd)
+                ?? currentBounds.Value;
+            var stripRect = LayoutMath.ComputeInitialCroppedStripRect(currentBounds.Value, _host.ChromeHeightPx, workArea);
+            _host.SetBounds(stripRect);
         }
 
         _host.Chrome.UpdateViewModeVisual(mode);
@@ -448,13 +454,107 @@ public sealed class AppLifecycleCoordinator : IDisposable
         ProfileChanged?.Invoke(_activeProfile);
     }
 
+    /// <summary>
+    /// Prepares the live D3D11 stage for ROI drag selection: verifies Active state, removes active crop
+    /// so the user sees the full scene, and temporarily expands shrunken CroppedStrip overlays to FullVisual bounds.
+    /// </summary>
+    public RoiEditOverlaySnapshot? BeginRoiEditOverlayExpansion()
+    {
+        if (_host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return null;
+        }
+
+        var priorMode = SessionState.CurrentViewMode;
+        var priorBounds = _host.GetWindowBounds();
+        var priorCrop = priorMode == OverlayViewMode.CroppedStrip ? _activeProfile.DialogueRoi : null;
+
+        _host.Renderer.SetCropRect(null);
+
+        bool expanded = false;
+        if (priorBounds.HasValue && (priorMode == OverlayViewMode.CroppedStrip || priorBounds.Value.Height < 320))
+        {
+            PixelRect targetExpanded;
+            if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFull) &&
+                savedFull.Width >= 480 && savedFull.Height >= 320)
+            {
+                targetExpanded = ClampBoundsToActiveMonitors(savedFull);
+            }
+            else
+            {
+                var cur = priorBounds.Value;
+                int w = Math.Max(640, cur.Width);
+                int h = Math.Max(420, (int)Math.Round(w * 9.0 / 16.0) + _host.ChromeHeightPx);
+                var proposed = new PixelRect(cur.Left, cur.Bottom - h, cur.Left + w, cur.Bottom);
+                targetExpanded = ClampBoundsToActiveMonitors(proposed);
+            }
+
+            _host.SetBounds(targetExpanded);
+            expanded = true;
+        }
+
+        return new RoiEditOverlaySnapshot(priorMode, priorBounds, priorCrop, expanded);
+    }
+
+    public void EndRoiEditOverlay(RoiEditOverlaySnapshot snapshot, bool restorePriorBoundsAndCrop)
+    {
+        if (_host is null || SessionState.RunState != OverlayRunState.AttachedActive)
+        {
+            return;
+        }
+
+        if (restorePriorBoundsAndCrop)
+        {
+            if (snapshot.ExpandedForEdit && snapshot.PriorBounds.HasValue)
+            {
+                _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+            }
+            _host.Renderer.SetCropRect(snapshot.PriorCrop);
+        }
+        else if (snapshot.ExpandedForEdit && snapshot.PriorMode == OverlayViewMode.CroppedStrip && snapshot.PriorBounds.HasValue)
+        {
+            // Re-edited Dialogue ROI while already in CroppedStrip: restore strip geometry and apply new crop.
+            _host.SetBounds(ClampBoundsToActiveMonitors(snapshot.PriorBounds.Value));
+        }
+    }
+
+    /// <summary>
+    /// Live zero-disk-I/O preview for ControlCenter sliders (avoids fsync churn and list rebuilds on every drag tick).
+    /// </summary>
+    public void PreviewVisualSettings(byte? normalAlpha = null, byte? dodgedAlpha = null, float? desaturation = null)
+    {
+        if (normalAlpha.HasValue)
+        {
+            byte clamped = Math.Clamp(normalAlpha.Value, (byte)38, (byte)255);
+            _dodge.NormalAlpha = clamped;
+            if (!SessionState.ClickThroughEnabled)
+            {
+                _dodge.Reset(clamped);
+                _host?.SetAlpha(clamped);
+            }
+        }
+
+        if (dodgedAlpha.HasValue)
+        {
+            _dodge.DodgedAlpha = Math.Clamp(dodgedAlpha.Value, (byte)13, (byte)255);
+        }
+
+        if (desaturation.HasValue)
+        {
+            float clamped = float.IsFinite(desaturation.Value) ? Math.Clamp(desaturation.Value, 0.0f, 1.0f) : 0.0f;
+            _host?.Renderer.SetDesaturation(clamped);
+        }
+    }
+
     public void UpdateActiveProfile(Func<GameProfile, GameProfile> mutate)
     {
         if (_activeProfile is null) return;
         var next = mutate(_activeProfile).Normalize();
         _activeProfile = next;
 
-        _dodge = new DodgeAnimator(next.NormalAlpha, next.DodgedAlpha, lerpFactor: 0.25);
+        // Update DodgeAnimator bounds in-place without resetting interpolated dodge alpha during click-through.
+        _dodge.NormalAlpha = next.NormalAlpha;
+        _dodge.DodgedAlpha = next.DodgedAlpha;
         if (!SessionState.ClickThroughEnabled)
         {
             _dodge.Reset(next.NormalAlpha);
@@ -507,8 +607,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var dst = monitors[(currentIdx + 1) % monitors.Count];
         var moved = LayoutMath.MoveBetweenWorkAreas(bounds.Value, src.WorkArea, dst.WorkArea);
         _host.SetBounds(moved);
-        SaveCurrentModeBounds(moved);
-        Log.Add("Info", $"Moved overlay to monitor #{(currentIdx + 1) % monitors.Count + 1} ({moved.Left},{moved.Top}).");
+        // Read back actual post-SetWindowPos bounds (accounting for cross-DPI monitor transitions) before persisting.
+        var actual = _host.GetWindowBounds() ?? moved;
+        SaveCurrentModeBounds(actual);
+        Log.Add("Info", $"Moved overlay to monitor #{(currentIdx + 1) % monitors.Count + 1} ({actual.Left},{actual.Top}).");
         return true;
     }
 

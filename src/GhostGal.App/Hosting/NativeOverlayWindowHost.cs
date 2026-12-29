@@ -52,6 +52,7 @@ public sealed class NativeOverlayWindowHost : IDisposable
     private int _totalHeight;
     private int _chromeHeight = DefaultChromeHeight;
     private bool _clickThrough;
+    private bool _suppressDpiSuggestedResize;
     private byte _currentAlpha = 235;
     private bool _disposed;
 
@@ -199,14 +200,22 @@ public sealed class NativeOverlayWindowHost : IDisposable
         if (_disposed || _topHwnd.IsNull) return;
         int w = Math.Max(160, bounds.Width);
         int h = Math.Max(90, bounds.Height);
-        PInvoke.SetWindowPos(
-            _topHwnd,
-            default,
-            bounds.Left,
-            bounds.Top,
-            w,
-            h,
-            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        _suppressDpiSuggestedResize = true;
+        try
+        {
+            PInvoke.SetWindowPos(
+                _topHwnd,
+                default,
+                bounds.Left,
+                bounds.Top,
+                w,
+                h,
+                SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+        finally
+        {
+            _suppressDpiSuggestedResize = false;
+        }
         _chromeHeight = ComputeScaledChromeHeightPx();
         RelayoutChildren();
     }
@@ -284,14 +293,26 @@ public sealed class NativeOverlayWindowHost : IDisposable
                     return (LRESULT)0;
 
                 case PInvoke.WM_DPICHANGED:
-                    unsafe
+                    if (!host._suppressDpiSuggestedResize)
                     {
-                        var suggested = *(RECT*)lParam.Value;
+                        PixelRect targetRect;
+                        unsafe
+                        {
+                            var suggested = *(RECT*)lParam.Value;
+                            targetRect = new PixelRect(suggested.left, suggested.top, suggested.right, suggested.bottom);
+                        }
+
+                        var monitorInfo = MonitorEnumerator.TryGetMonitorForWindow(host.TopHwnd);
+                        if (monitorInfo is not null)
+                        {
+                            targetRect = LayoutMath.ClampToWorkArea(targetRect, monitorInfo.WorkArea);
+                        }
+
                         PInvoke.SetWindowPos(
                             hwnd, default,
-                            suggested.left, suggested.top,
-                            suggested.right - suggested.left,
-                            suggested.bottom - suggested.top,
+                            targetRect.Left, targetRect.Top,
+                            Math.Max(160, targetRect.Width),
+                            Math.Max(90, targetRect.Height),
                             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
                     }
                     host._chromeHeight = host.ComputeScaledChromeHeightPx();

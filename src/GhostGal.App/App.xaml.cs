@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
     private TargetPickerWindow? _picker;
     private ControlCenterWindow? _controlCenter;
     private RoiCropEditorWindow? _roiEditor;
+    private bool _roiEditorDismissedByLifecycle;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -85,6 +86,7 @@ public partial class App : System.Windows.Application
 
         _coordinator.RoiCropRequested += ShowRoiCropEditor;
         _coordinator.ControlCenterRequested += ShowControlCenterWindow;
+        _coordinator.RunStateChanged += OnCoordinatorRunStateChanged;
 
         _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
         _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
@@ -116,6 +118,16 @@ public partial class App : System.Windows.Application
         _controlCenter.Activate();
     }
 
+    private void OnCoordinatorRunStateChanged(GhostGal.Core.Overlay.OverlayRunState state)
+    {
+        if (state != GhostGal.Core.Overlay.OverlayRunState.AttachedActive && _roiEditor is not null)
+        {
+            _roiEditorDismissedByLifecycle = true;
+            try { _roiEditor.Close(); } catch { }
+            _roiEditor = null;
+        }
+    }
+
     private void ShowRoiCropEditor()
     {
         if (_coordinator is null || _overlayHost is null || _coordinator.ActiveProfile is null) return;
@@ -125,15 +137,17 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        var editSnap = _coordinator.BeginRoiEditOverlayExpansion();
+        if (editSnap is null) return;
+
         var stageScreen = _overlayHost.GetStageScreenRect();
-        if (!stageScreen.HasValue) return;
+        if (!stageScreen.HasValue)
+        {
+            _coordinator.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: true);
+            return;
+        }
 
-        var priorCrop = _coordinator.CurrentViewMode == GhostGal.Core.Profiles.OverlayViewMode.CroppedStrip
-            ? _coordinator.ActiveProfile.DialogueRoi
-            : null;
-        // Show full uncropped frame beneath the live adorner so user can see the whole scene while dragging ROI.
-        _overlayHost.Renderer.SetCropRect(null);
-
+        _roiEditorDismissedByLifecycle = false;
         _roiEditor = new RoiCropEditorWindow(
             stageScreen.Value,
             _overlayHost.StageSize,
@@ -143,19 +157,26 @@ public partial class App : System.Windows.Application
         _roiEditor.Completed += result =>
         {
             _roiEditor = null;
+            if (_roiEditorDismissedByLifecycle)
+            {
+                _roiEditorDismissedByLifecycle = false;
+                return;
+            }
+
             if (result is null)
             {
-                _overlayHost?.Renderer.SetCropRect(priorCrop);
+                _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: true);
                 return;
             }
 
             if (result.IsSpeakerRoi)
             {
                 _coordinator?.ApplySpeakerRoi(result.Roi);
-                _overlayHost?.Renderer.SetCropRect(priorCrop);
+                _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: true);
             }
             else
             {
+                _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: false);
                 _coordinator?.ApplyDialogueRoi(result.Roi, switchToCroppedStrip: true);
             }
             _controlCenter?.RefreshAll();

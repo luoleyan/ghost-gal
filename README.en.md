@@ -131,7 +131,7 @@ flowchart LR
 | **Managed GC Heap** | **`4.29 MB`** | — | Healthy |
 | **Steady Multi-Core CPU%** | **`0.87%`** | `< 2%` | Within Budget |
 | **D3D11 Present Errors / GPU Readbacks** | `0` errors / `0` readbacks (`DirectComposition`) | `0` / `0` | Pass |
-| **Automated Build & Tests** | Debug & Release `0` warnings · Core `51/51` · Win32/UI `25/25` | Pass | Pass |
+| **Automated Build & Tests** | Debug & Release `0` warnings · Core `53/53` · Win32/UI `27/27` | Pass | Pass |
 
 > [!NOTE]
 > **Scope Honesty**: The latest M2 calibration above was measured against self-owned `GhostGal.TestDummy` (see [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md) and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Interactive real-Galgame dialogue clicking, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing under Snipping Tool / OBS / meeting share, and physical multi-monitor checks remain explicitly marked `NotExecuted`.

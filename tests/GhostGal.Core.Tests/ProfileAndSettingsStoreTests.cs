@@ -154,6 +154,37 @@ public sealed class ProfileAndSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void CorruptProfileOrSettingsJson_BacksUpOnceAcrossRepeatedFindMatch_AndRejectsFutureSchemaVersion()
+    {
+        string profilePath = Path.Combine(_tempDir, "profiles-once.json");
+        File.WriteAllText(profilePath, "{ corrupt");
+
+        var store = new ProfileStore(profilePath);
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Null(store.FindMatch($@"C:\Games\Game{i}\game.exe", $"game{i}.exe"));
+        }
+
+        // Moving corrupt file aside guarantees exactly ONE backup across repeated FindMatch calls.
+        Assert.Single(Directory.GetFiles(_tempDir, "profiles-once.json.corrupt.*"));
+
+        // Future SchemaVersion (> CurrentSchemaVersion) must warn & back up rather than silently downgrade.
+        File.WriteAllText(profilePath, """{"SchemaVersion": 99, "Profiles": []}""");
+        var futureProfiles = store.LoadAll(out string? futureWarn);
+        Assert.Empty(futureProfiles);
+        Assert.False(string.IsNullOrWhiteSpace(futureWarn));
+        Assert.Equal(2, Directory.GetFiles(_tempDir, "profiles-once.json.corrupt.*").Length);
+
+        string settingsPath = Path.Combine(_tempDir, "settings-future.json");
+        File.WriteAllText(settingsPath, """{"SchemaVersion": 99, "ThemeMode": "Dark"}""");
+        var settingsStore = new AppSettingsStore(settingsPath);
+        var futureSettings = settingsStore.Load(out string? futureSettingsWarn);
+        Assert.False(string.IsNullOrWhiteSpace(futureSettingsWarn));
+        Assert.Equal(AppSettings.CurrentSchemaVersion, futureSettings.SchemaVersion);
+        Assert.Single(Directory.GetFiles(_tempDir, "settings-future.json.corrupt.*"));
+    }
+
+    [Fact]
     public void OverlaySessionState_TracksViewModeAndResetsOnDetach()
     {
         var session = new OverlaySessionState();

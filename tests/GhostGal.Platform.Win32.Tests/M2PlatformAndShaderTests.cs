@@ -73,6 +73,35 @@ public sealed class M2PlatformAndShaderTests : IDisposable
     }
 
     [Fact]
+    public void GlobalHotkeyService_Partial1409Conflict_ReportsPerActionWhileKeepingOtherBindingsActive()
+    {
+        var chordOccupied = new HotkeyBinding(
+            HotkeyAction.BossKey,
+            HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift | HotkeyModifiers.NoRepeat,
+            0x7E /* F15 */);
+        var chordFree = new HotkeyBinding(
+            HotkeyAction.ToggleCropStrip,
+            HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift | HotkeyModifiers.NoRepeat,
+            0x7F /* F16 */);
+
+        using var externalOwner = new GlobalHotkeyService();
+        var ownerResults = externalOwner.RegisterAll(nint.Zero, [chordOccupied]);
+        Assert.True(Assert.Single(ownerResults).Succeeded);
+
+        using var appHotkeys = new GlobalHotkeyService();
+        var appResults = appHotkeys.RegisterAll(nint.Zero, [chordOccupied, chordFree]);
+        Assert.Equal(2, appResults.Count);
+
+        var conflicted = appResults.Single(r => r.Binding.Action == HotkeyAction.BossKey);
+        var succeeded = appResults.Single(r => r.Binding.Action == HotkeyAction.ToggleCropStrip);
+        Assert.False(conflicted.Succeeded);
+        Assert.Equal(1409, conflicted.Win32Error);
+        Assert.True(succeeded.Succeeded);
+        Assert.True(appHotkeys.TryResolveWmHotkey(succeeded.HotkeyId, out var resolved));
+        Assert.Equal(HotkeyAction.ToggleCropStrip, resolved);
+    }
+
+    [Fact]
     public void TaskbarTabController_ProbeHost_RunsOnBoundedStaWorkerFromStaThreadWithoutDeadlock()
     {
         TaskbarOperationResult? result = null;

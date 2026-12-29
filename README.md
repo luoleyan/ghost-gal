@@ -154,7 +154,7 @@ ghost-gal/
 | **Managed GC Heap** | **`4.29 MB`** | — | 健康 |
 | **稳态多核 CPU%** | **`0.87%`** | `< 2%` | 达标 |
 | **D3D11 Present 错误 / GPU 回读次数** | `0` 错误 / `0` 次回读 (`DirectComposition`) | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `51/51` · Win32/UI `25/25` | 通过 | 通过 |
+| **自动化构建与测试** | Debug & Release `0` 警告 · Core `53/53` · Win32/UI `27/27` | 通过 | 通过 |
 
 > [!NOTE]
 > **诚实范围声明**：上述最新 M2 指标基于自建测试替身 `GhostGal.TestDummy` 实测（详见 [M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机非破坏性测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 的对话场景交互点击、连续 10 分钟稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 在 Snipping Tool / OBS / 会议共享中的表现及物理多屏验证仍保留为交互验收项（`NotExecuted`）。

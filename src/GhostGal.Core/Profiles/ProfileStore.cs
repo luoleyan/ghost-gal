@@ -115,9 +115,9 @@ public sealed class ProfileStore
         {
             string json = File.ReadAllText(_filePath, Encoding.UTF8);
             var doc = JsonSerializer.Deserialize<ProfileStoreDocument>(json, JsonOptions);
-            if (doc is null || doc.SchemaVersion <= 0 || doc.Profiles is null)
+            if (doc is null || doc.SchemaVersion <= 0 || doc.SchemaVersion > CurrentSchemaVersion || doc.Profiles is null)
             {
-                throw new InvalidDataException("Profile store schema missing or invalid.");
+                throw new InvalidDataException($"Profile store schema version unsupported or invalid (schema={doc?.SchemaVersion}).");
             }
 
             var result = new List<GameProfile>(doc.Profiles.Count);
@@ -171,9 +171,9 @@ public sealed class AppSettingsStore
             {
                 string json = File.ReadAllText(_filePath, Encoding.UTF8);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
-                if (loaded is null || loaded.SchemaVersion <= 0)
+                if (loaded is null || loaded.SchemaVersion <= 0 || loaded.SchemaVersion > AppSettings.CurrentSchemaVersion)
                 {
-                    throw new InvalidDataException("App settings schema missing or invalid.");
+                    throw new InvalidDataException($"App settings schema version unsupported or invalid (schema={loaded?.SchemaVersion}).");
                 }
 
                 var custom = loaded.CustomHotkeys is null
@@ -245,7 +245,15 @@ internal static class AtomicJsonFileHelper
 
             string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff");
             string backupPath = $"{filePath}.corrupt.{stamp}";
-            File.Copy(filePath, backupPath, overwrite: true);
+            try
+            {
+                // Move corrupt file aside once so subsequent reads don't spawn duplicate .corrupt.* copies.
+                File.Move(filePath, backupPath, overwrite: true);
+            }
+            catch
+            {
+                File.Copy(filePath, backupPath, overwrite: true);
+            }
             return $"备份文件: {Path.GetFileName(backupPath)}";
         }
         catch

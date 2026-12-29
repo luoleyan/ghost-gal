@@ -449,4 +449,110 @@ public sealed class AppHostIntegrationTests : IDisposable
         if (staException is not null) throw new Exception("M2 E2E integration test failed", staException);
         await Task.CompletedTask;
     }
+
+    [Fact]
+    public async Task M2ReviewFixes_RoiEditExpandsFromStrip_PreviewSkipsDiskWrites_AndHotkeySuspendReleasesOsChords()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-m2fix.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-m2fix.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-m2fix.json");
+        using var target = TestDummyHandle.Start(_tempDir, null, "M2FixTarget");
+
+        Exception? staException = null;
+        var done = new ManualResetEventSlim(false);
+
+        var staThread = new Thread(() =>
+        {
+            var disp = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            disp.InvokeAsync(async () =>
+            {
+                try
+                {
+                    using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+                    using var coordinator = new AppLifecycleCoordinator(
+                        journalPath, new WasapiProcessAudioController(), ShellTaskbarTabController.Instance,
+                        profilePath, settingsPath);
+
+                    // Pre-configure unique custom F16 hotkey to test Suspend/Resume cleanly.
+                    var customF16 = new GhostGal.Core.Hotkeys.HotkeyBinding(
+                        GhostGal.Core.Hotkeys.HotkeyAction.ToggleCropStrip,
+                        GhostGal.Core.Hotkeys.HotkeyModifiers.Control | GhostGal.Core.Hotkeys.HotkeyModifiers.Alt | GhostGal.Core.Hotkeys.HotkeyModifiers.Shift | GhostGal.Core.Hotkeys.HotkeyModifiers.NoRepeat,
+                        0x7F /* F16 */);
+                    coordinator.ApplyHotkeySettings(GhostGal.Core.Hotkeys.HotkeyPresetKind.Custom, [customF16]);
+
+                    var cand = new CandidateWindowInfo(
+                        target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M2FixTarget", target.ClassName,
+                        TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+                    Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+
+                    // 1. RF#4: While active, external RegisterHotKey on F16 gets 1409; after SuspendHotkeysForRecording, external succeeds!
+                    using (var probeHotkeys = new GlobalHotkeyService())
+                    {
+                        var blocked = probeHotkeys.RegisterAll(nint.Zero, [customF16]);
+                        Assert.False(blocked[0].Succeeded);
+                        Assert.Equal(1409, blocked[0].Win32Error);
+
+                        coordinator.SuspendHotkeysForRecording();
+                        var unblocked = probeHotkeys.RegisterAll(nint.Zero, [customF16]);
+                        Assert.True(unblocked[0].Succeeded);
+                        probeHotkeys.UnregisterAll();
+
+                        coordinator.ResumeHotkeysAfterRecording();
+                        var reblocked = probeHotkeys.RegisterAll(nint.Zero, [customF16]);
+                        Assert.False(reblocked[0].Succeeded);
+                        Assert.Equal(1409, reblocked[0].Win32Error);
+                    }
+
+                    // 2. I2: PreviewVisualSettings updates GPU desaturation with ZERO disk write to profiles.json,
+                    //    and UpdateActiveProfile preserves DodgeAnimator's in-progress alpha!
+                    DateTime beforeWriteUtc = File.GetLastWriteTimeUtc(profilePath);
+                    await Task.Delay(50);
+                    coordinator.PreviewVisualSettings(desaturation: 0.75f);
+                    Assert.Equal(0.75f, host.Renderer.DesaturationAmount, 2);
+                    Assert.Equal(beforeWriteUtc, File.GetLastWriteTimeUtc(profilePath));
+
+                    // 3. I1: Enter CroppedStrip (short strip), then BeginRoiEditOverlayExpansion expands back to FullVisual height,
+                    //    and EndRoiEditOverlay(restore: true) restores the short strip bounds cleanly!
+                    var roi = new NormalizedRect(0.10, 0.72, 0.80, 0.25);
+                    coordinator.ApplyDialogueRoi(roi, switchToCroppedStrip: true);
+                    Assert.Equal(OverlayViewMode.CroppedStrip, coordinator.CurrentViewMode);
+                    var stripBounds = host.GetWindowBounds()!.Value;
+                    Assert.True(stripBounds.Height < 300, $"Expected short strip height, got {stripBounds.Height}");
+
+                    var editSnap = coordinator.BeginRoiEditOverlayExpansion();
+                    Assert.NotNull(editSnap);
+                    var expandedBounds = host.GetWindowBounds()!.Value;
+                    Assert.True(expandedBounds.Height >= 360, $"Expected expanded FullVisual height during ROI edit, got {expandedBounds.Height}");
+
+                    coordinator.EndRoiEditOverlay(editSnap!, restorePriorBoundsAndCrop: true);
+                    var restoredStripBounds = host.GetWindowBounds()!.Value;
+                    Assert.Equal(stripBounds.Height, restoredStripBounds.Height);
+
+                    // BeginRoiEditOverlayExpansion returns null when BossHidden.
+                    Assert.True(coordinator.EnterBossHidden());
+                    Assert.Null(coordinator.BeginRoiEditOverlayExpansion());
+
+                    Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+                finally
+                {
+                    disp.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
+                    done.Set();
+                }
+            });
+
+            System.Windows.Threading.Dispatcher.Run();
+        });
+
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(25)), "STA M2 Review Fixes test timed out.");
+        staThread.Join(3000);
+        if (staException is not null) throw new Exception("M2 review fixes test failed", staException);
+        await Task.CompletedTask;
+    }
 }

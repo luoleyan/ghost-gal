@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using GhostGal.App.Services;
 using GhostGal.App.Theming;
 using GhostGal.Core.Hotkeys;
@@ -34,15 +35,19 @@ public sealed record GameActionRowItem(
 public partial class ControlCenterWindow : Window
 {
     private readonly AppLifecycleCoordinator _coordinator;
+    private readonly DispatcherTimer _sliderSaveDebounce;
     private List<HotkeyBinding> _draftHotkeys = [];
     private HotkeyAction? _recordingHotkeyAction;
     private GameActionType? _recordingGameAction;
+    private bool _pendingSliderSave;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
 
     public ControlCenterWindow(AppLifecycleCoordinator coordinator)
     {
         _coordinator = coordinator;
+        _sliderSaveDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => FlushPendingSliderSave(), Dispatcher);
+        _sliderSaveDebounce.Stop();
         _suppressControlEvents = true;
         try
         {
@@ -68,6 +73,7 @@ public partial class ControlCenterWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        FlushPendingSliderSave();
         CancelPendingRecording(resumeHotkeys: true);
         ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
         _coordinator.ProfileChanged -= OnCoordinatorChanged;
@@ -156,12 +162,15 @@ public partial class ControlCenterWindow : Window
                       (profile.SpeakerRoi is { } sr ? $" | 角色名 ROI：{sr.Width:P0}×{sr.Height:P0}" : string.Empty)
                     : "当前对话框 ROI：未配置（切入局部对话条时将自动唤起框选）";
 
-                SliderNormalAlpha.Value = profile.NormalAlpha;
-                TxtNormalAlphaValue.Text = $"{Math.Round(profile.NormalAlpha * 100.0 / 255.0):F0}%";
-                SliderDodgedAlpha.Value = profile.DodgedAlpha;
-                TxtDodgedAlphaValue.Text = $"{Math.Round(profile.DodgedAlpha * 100.0 / 255.0):F0}%";
-                SliderDesaturation.Value = Math.Round(profile.DesaturationAmount * 100.0);
-                TxtDesatValue.Text = $"{Math.Round(profile.DesaturationAmount * 100.0):F0}%";
+                if (!_pendingSliderSave)
+                {
+                    SliderNormalAlpha.Value = profile.NormalAlpha;
+                    TxtNormalAlphaValue.Text = $"{Math.Round(profile.NormalAlpha * 100.0 / 255.0):F0}%";
+                    SliderDodgedAlpha.Value = profile.DodgedAlpha;
+                    TxtDodgedAlphaValue.Text = $"{Math.Round(profile.DodgedAlpha * 100.0 / 255.0):F0}%";
+                    SliderDesaturation.Value = Math.Round(profile.DesaturationAmount * 100.0);
+                    TxtDesatValue.Text = $"{Math.Round(profile.DesaturationAmount * 100.0):F0}%";
+                }
                 ChkExcludeCapture.IsChecked = profile.ExcludeFromCapture;
             }
 
@@ -507,7 +516,8 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtNormalAlphaValue is null) return;
         byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 38, 255);
         TxtNormalAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
-        _coordinator.UpdateActiveProfile(p => p with { NormalAlpha = val });
+        _coordinator.PreviewVisualSettings(normalAlpha: val);
+        ScheduleDebouncedSliderSave();
     }
 
     private void OnDodgedAlphaChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -515,7 +525,8 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDodgedAlphaValue is null) return;
         byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 13, 200);
         TxtDodgedAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
-        _coordinator.UpdateActiveProfile(p => p with { DodgedAlpha = val });
+        _coordinator.PreviewVisualSettings(dodgedAlpha: val);
+        ScheduleDebouncedSliderSave();
     }
 
     private void OnDesaturationChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -523,7 +534,34 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDesatValue is null) return;
         float amount = (float)Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
         TxtDesatValue.Text = $"{Math.Round(amount * 100.0):F0}%";
-        _coordinator.UpdateActiveProfile(p => p with { DesaturationAmount = amount });
+        _coordinator.PreviewVisualSettings(desaturation: amount);
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void ScheduleDebouncedSliderSave()
+    {
+        _pendingSliderSave = true;
+        _sliderSaveDebounce.Stop();
+        _sliderSaveDebounce.Start();
+    }
+
+    private void FlushPendingSliderSave()
+    {
+        _sliderSaveDebounce.Stop();
+        if (!_pendingSliderSave) return;
+        _pendingSliderSave = false;
+        if (_coordinator.ActiveProfile is null) return;
+
+        byte normalVal = (byte)Math.Clamp((int)Math.Round(SliderNormalAlpha.Value), 38, 255);
+        byte dodgedVal = (byte)Math.Clamp((int)Math.Round(SliderDodgedAlpha.Value), 13, 200);
+        float desatVal = (float)Math.Clamp(SliderDesaturation.Value / 100.0, 0.0, 1.0);
+
+        _coordinator.UpdateActiveProfile(p => p with
+        {
+            NormalAlpha = normalVal,
+            DodgedAlpha = dodgedVal,
+            DesaturationAmount = desatVal,
+        });
     }
 
     private void OnExcludeCaptureChanged(object sender, RoutedEventArgs e)

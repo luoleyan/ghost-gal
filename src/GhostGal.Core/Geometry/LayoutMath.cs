@@ -115,6 +115,18 @@ public static class LayoutMath
     }
 
     /// <summary>
+    /// Computes the first-time CroppedStrip bounds anchored at the bottom of the current overlay
+    /// and clamped to the current monitor's work area (preserving negative-Y / negative-X multi-monitor coordinates).
+    /// </summary>
+    public static PixelRect ComputeInitialCroppedStripRect(PixelRect currentBounds, int chromeHeightPx, PixelRect workArea)
+    {
+        int stripH = Math.Clamp((int)Math.Round(currentBounds.Width * 0.28) + Math.Max(0, chromeHeightPx), 150, 260);
+        int top = currentBounds.Bottom - stripH;
+        var proposed = new PixelRect(currentBounds.Left, top, currentBounds.Right, top + stripH);
+        return ClampToWorkArea(proposed, workArea);
+    }
+
+    /// <summary>
     /// Converts a WPF DIP dimension into physical pixels for a PerMonitorV2 Win32 container HWND.
     /// </summary>
     public static int ScaleDipToPhysicalPx(int dip, uint dpi)

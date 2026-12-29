@@ -141,4 +141,19 @@ public sealed class M2ErgonomicsAndCropMathTests
         Assert.InRange(Math.Abs(mapped!.Value.X - 960), 0, 1);
         Assert.InRange(Math.Abs(mapped.Value.Y - expectedCenterY), 0, 1);
     }
+
+    [Fact]
+    public void ComputeInitialCroppedStripRect_PreservesNegativeYUpperMonitorCoordinates()
+    {
+        // Secondary monitor stacked ABOVE primary monitor (Top < 0, Bottom < 0).
+        var upperMonitorWorkArea = new PixelRect(0, -1080, 1920, -40);
+        var currentOnUpper = new PixelRect(200, -700, 840, -280); // 640x420
+
+        var strip = LayoutMath.ComputeInitialCroppedStripRect(currentOnUpper, chromeHeightPx: 36, upperMonitorWorkArea);
+        Assert.Equal(200, strip.Left);
+        Assert.Equal(840, strip.Right);
+        Assert.Equal(-280, strip.Bottom);
+        Assert.True(strip.Top < 0 && strip.Top >= upperMonitorWorkArea.Top,
+            $"Expected strip to stay on negative-Y upper monitor, got {strip}");
+    }
 }
