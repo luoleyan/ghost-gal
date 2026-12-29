@@ -34,11 +34,8 @@ public sealed class ShellTaskbarTabController : ITaskbarTabController
 
     private static TaskbarOperationResult RunOnStaThread(Func<TaskbarOperationResult> action)
     {
-        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
-        {
-            return action();
-        }
-
+        // Always isolate Shell COM calls on a bounded 5s STA worker thread so an Explorer hang
+        // never blocks the WPF UI STA thread indefinitely.
         TaskbarOperationResult result = new(false, false, HResultTimeout, "ITaskbarList STA worker did not complete.");
         var t = new Thread(() => result = action())
         {

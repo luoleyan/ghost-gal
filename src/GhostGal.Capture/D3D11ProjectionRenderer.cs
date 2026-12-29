@@ -28,6 +28,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
     {
         public Vector4 CropRect;
         public Vector4 QuadRect;
+        public Vector4 FilterParams;
     }
 
     private readonly object _renderLock = new();
@@ -49,6 +50,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
     private int _height;
     private PixelSize _lastSourceSize = new(1, 1);
     private NormalizedRect? _activeCrop;
+    private float _desaturationAmount;
     private long _presentCount;
     private long _presentErrorCount;
     private bool _disposed;
@@ -58,6 +60,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
     public long PresentCount => Volatile.Read(ref _presentCount);
     public long PresentErrorCount => Volatile.Read(ref _presentErrorCount);
     public PixelSize LastSourceSize { get { lock (_renderLock) return _lastSourceSize; } }
+    public float DesaturationAmount { get { lock (_renderLock) return _desaturationAmount; } }
 
     private D3D11ProjectionRenderer(
         nint stageHwnd,
@@ -152,6 +155,14 @@ public sealed class D3D11ProjectionRenderer : IDisposable
         }
     }
 
+    public void SetDesaturation(float amount)
+    {
+        lock (_renderLock)
+        {
+            _desaturationAmount = float.IsFinite(amount) ? Math.Clamp(amount, 0.0f, 1.0f) : 0.0f;
+        }
+    }
+
     public void Resize(int width, int height)
     {
         int w = Math.Max(1, width);
@@ -186,6 +197,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
                 {
                     CropRect = new Vector4((float)crop.X, (float)crop.Y, (float)crop.Width, (float)crop.Height),
                     QuadRect = new Vector4(offsetX, offsetY, scaleX, scaleY),
+                    FilterParams = new Vector4(_desaturationAmount, 0f, 0f, 0f),
                 };
                 _context.UpdateSubresource(in cb, _cbuffer);
 

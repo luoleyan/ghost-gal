@@ -41,6 +41,10 @@ GetCursorInfo
 GetClipCursor
 MonitorFromWindow
 GetMonitorInfoW
+EnumDisplayMonitors
+GetDpiForMonitor
+MONITOR_DPI_TYPE
+MONITORINFOEXW
 WindowFromPoint
 OpenProcess
 OpenProcessToken

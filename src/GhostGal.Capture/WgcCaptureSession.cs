@@ -244,6 +244,13 @@ public sealed class WgcCaptureSession : IDisposable
 
             if (!PInvoke.IsWindow(new HWND((nint)hwndVal)))
             {
+                lock (_stateLock)
+                {
+                    if (_disposed || _paused || _generation != expectedGen)
+                    {
+                        return;
+                    }
+                }
                 RaiseTargetClosedOnce();
             }
         }, null, dueTime: 200, period: 200);

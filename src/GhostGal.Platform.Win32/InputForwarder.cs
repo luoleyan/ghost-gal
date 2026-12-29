@@ -1,4 +1,5 @@
 using GhostGal.Core.Geometry;
+using GhostGal.Core.Profiles;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.HiDpi;
@@ -63,6 +64,62 @@ public static class InputForwarder
         finally
         {
             if (!prevDpiCtx.IsNull) PInvoke.SetThreadDpiAwarenessContext(prevDpiCtx);
+        }
+    }
+
+    /// <summary>
+    /// Executes a configured per-game Tier 1 PostMessage action binding (strictly zero SendInput).
+    /// </summary>
+    public static bool ExecuteActionBinding(long targetHwnd, GameActionBinding? binding, PixelSize? clientSize = null)
+    {
+        if (binding is null || binding.Kind == GameActionInputKind.Unbound)
+        {
+            return false;
+        }
+
+        if (!PInvoke.IsWindow(new HWND((nint)targetHwnd)))
+        {
+            return false;
+        }
+
+        switch (binding.Kind)
+        {
+            case GameActionInputKind.Key:
+                return binding.VirtualKey != 0 && SendPostMessageKey(targetHwnd, binding.VirtualKey);
+
+            case GameActionInputKind.ClientClick:
+            {
+                var size = clientSize is { Width: > 0, Height: > 0 }
+                    ? clientSize.Value
+                    : TargetWindowInspector.TryGetTargetNativeClientSize(targetHwnd);
+                if (size is not { Width: > 0, Height: > 0 } s)
+                {
+                    return false;
+                }
+
+                int px = Math.Clamp((int)Math.Round(Math.Clamp(binding.NormalizedX, 0.0, 1.0) * s.Width), 0, s.Width - 1);
+                int py = Math.Clamp((int)Math.Round(Math.Clamp(binding.NormalizedY, 0.0, 1.0) * s.Height), 0, s.Height - 1);
+                return SendPostMessageClick(targetHwnd, new PixelPoint(px, py));
+            }
+
+            case GameActionInputKind.Wheel:
+            {
+                if (binding.WheelDelta == 0)
+                {
+                    return false;
+                }
+
+                var size = clientSize is { Width: > 0, Height: > 0 }
+                    ? clientSize.Value
+                    : TargetWindowInspector.TryGetTargetNativeClientSize(targetHwnd);
+                var pt = size is { Width: > 0, Height: > 0 } s
+                    ? new PixelPoint(s.Width / 2, s.Height / 2)
+                    : new PixelPoint(100, 100);
+                return SendPostMessageWheel(targetHwnd, pt, binding.WheelDelta);
+            }
+
+            default:
+                return false;
         }
     }
 
