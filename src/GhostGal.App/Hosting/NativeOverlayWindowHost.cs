@@ -65,6 +65,7 @@ public sealed class NativeOverlayWindowHost : IDisposable
     public event Action<int>? HotkeyPressed;
     public event Action<PixelPoint>? StageLeftClicked;
     public event Action<PixelPoint, int>? StageMouseWheeled;
+    public event Action<PixelRect>? BoundsCommitted;
     public event Action? CloseRequested;
 
     public NativeOverlayWindowHost(
@@ -85,7 +86,7 @@ public sealed class NativeOverlayWindowHost : IDisposable
                 WINDOW_EX_STYLE.WS_EX_LAYERED | WINDOW_EX_STYLE.WS_EX_TOPMOST | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW,
                 TopClassName,
                 "GhostGal Overlay",
-                WINDOW_STYLE.WS_POPUP | WINDOW_STYLE.WS_VISIBLE | WINDOW_STYLE.WS_CLIPCHILDREN,
+                WINDOW_STYLE.WS_POPUP | WINDOW_STYLE.WS_CLIPCHILDREN,
                 x, y, _totalWidth, _totalHeight,
                 default, default, default, null);
 
@@ -181,11 +182,59 @@ public sealed class NativeOverlayWindowHost : IDisposable
         return OverlayHostInterop.TrySetExcludeFromCapture(TopHwnd, exclude);
     }
 
+    public PixelRect? GetWindowBounds()
+    {
+        if (_disposed || _topHwnd.IsNull) return null;
+        return TargetWindowInspector.TryGetWindowRect(TopHwnd);
+    }
+
+    public PixelRect? GetStageScreenRect()
+    {
+        if (_disposed || _stageHwnd.IsNull) return null;
+        return TargetWindowInspector.TryGetWindowRect(StageHwnd);
+    }
+
+    public void SetBounds(PixelRect bounds)
+    {
+        if (_disposed || _topHwnd.IsNull) return;
+        int w = Math.Max(160, bounds.Width);
+        int h = Math.Max(90, bounds.Height);
+        PInvoke.SetWindowPos(
+            _topHwnd,
+            default,
+            bounds.Left,
+            bounds.Top,
+            w,
+            h,
+            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        _chromeHeight = ComputeScaledChromeHeightPx();
+        RelayoutChildren();
+    }
+
     public void BeginDragMove()
     {
         if (_disposed || _clickThrough || _topHwnd.IsNull) return;
         PInvoke.ReleaseCapture();
         PInvoke.SendMessage(_topHwnd, PInvoke.WM_NCLBUTTONDOWN, (nuint)HTCAPTION, 0);
+    }
+
+    private void OnExitSizeMove()
+    {
+        if (_disposed || _topHwnd.IsNull) return;
+        var bounds = GetWindowBounds();
+        if (!bounds.HasValue) return;
+
+        var workArea = TargetWindowInspector.TryGetMonitorWorkArea(TopHwnd);
+        var finalBounds = workArea.HasValue
+            ? LayoutMath.SnapToEdges(bounds.Value, workArea.Value, snapDistancePx: 16)
+            : bounds.Value;
+
+        if (finalBounds != bounds.Value)
+        {
+            SetBounds(finalBounds);
+        }
+
+        BoundsCommitted?.Invoke(finalBounds);
     }
 
     private void RelayoutChildren()
@@ -202,7 +251,12 @@ public sealed class NativeOverlayWindowHost : IDisposable
 
         if (_chromeSource is not null)
         {
-            PInvoke.MoveWindow(new HWND(_chromeSource.Handle), 0, 0, _totalWidth, chromeH, true);
+            var chromeHwnd = new HWND(_chromeSource.Handle);
+            PInvoke.ShowWindow(chromeHwnd, chromeH > 0 ? SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE : SHOW_WINDOW_CMD.SW_HIDE);
+            if (chromeH > 0)
+            {
+                PInvoke.MoveWindow(chromeHwnd, 0, 0, _totalWidth, chromeH, true);
+            }
         }
 
         if (!_stageHwnd.IsNull)
@@ -247,6 +301,10 @@ public sealed class NativeOverlayWindowHost : IDisposable
                 case PInvoke.WM_NCHITTEST:
                     if (host._clickThrough) return (LRESULT)HTTRANSPARENT;
                     return (LRESULT)host.HitTestBorder(lParam);
+
+                case PInvoke.WM_EXITSIZEMOVE:
+                    host.OnExitSizeMove();
+                    return (LRESULT)0;
 
                 case PInvoke.WM_CLOSE:
                     host.CloseRequested?.Invoke();
@@ -305,10 +363,11 @@ public sealed class NativeOverlayWindowHost : IDisposable
         int sx = (short)(lp & 0xFFFF);
         int sy = (short)((lp >> 16) & 0xFFFF);
 
-        bool left = sx >= rc.left && sx < rc.left + ResizeBorderPx;
-        bool right = sx <= rc.right && sx > rc.right - ResizeBorderPx;
-        bool top = sy >= rc.top && sy < rc.top + ResizeBorderPx;
-        bool bottom = sy <= rc.bottom && sy > rc.bottom - ResizeBorderPx;
+        int borderPx = LayoutMath.ScaleDipToPhysicalPx(ResizeBorderPx, TargetWindowInspector.GetWindowDpi(TopHwnd));
+        bool left = sx >= rc.left && sx < rc.left + borderPx;
+        bool right = sx <= rc.right && sx > rc.right - borderPx;
+        bool top = sy >= rc.top && sy < rc.top + borderPx;
+        bool bottom = sy <= rc.bottom && sy > rc.bottom - borderPx;
 
         if (top && left) return HTTOPLEFT;
         if (top && right) return HTTOPRIGHT;
