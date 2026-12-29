@@ -20,6 +20,8 @@ public partial class App : System.Windows.Application
     private AppLifecycleCoordinator? _coordinator;
     private TrayIconService? _tray;
     private TargetPickerWindow? _picker;
+    private ControlCenterWindow? _controlCenter;
+    private RoiCropEditorWindow? _roiEditor;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -29,7 +31,12 @@ public partial class App : System.Windows.Application
         string? benchmarkOutPath = GetArg(e.Args, "--benchmark-out");
         if (!string.IsNullOrWhiteSpace(benchmarkTargetHwndArg) && !string.IsNullOrWhiteSpace(benchmarkOutPath))
         {
-            int code = await RunBenchmarkModeAsync(long.Parse(benchmarkTargetHwndArg), benchmarkOutPath);
+            if (!long.TryParse(benchmarkTargetHwndArg, out long parsedHwnd) || parsedHwnd == 0)
+            {
+                Shutdown(1);
+                return;
+            }
+            int code = await RunBenchmarkModeAsync(parsedHwnd, benchmarkOutPath);
             Shutdown(code);
             return;
         }
@@ -37,6 +44,8 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex = new Mutex(true, @"Local\GhostGal_SingleInstance_Mutex", out bool createdNew);
         if (!createdNew)
         {
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
             System.Windows.MessageBox.Show("GhostGal 已在运行（请查看系统托盘图标）。", "GhostGal", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(0);
             return;
@@ -44,6 +53,7 @@ public partial class App : System.Windows.Application
 
         ThemeManager.Instance.Initialize();
         _coordinator = new AppLifecycleCoordinator();
+        ThemeManager.Instance.SetMode(_coordinator.CurrentSettings.ThemeMode);
         _overlayHost = new NativeOverlayWindowHost();
         _overlayHost.SetVisible(false);
 
@@ -59,6 +69,8 @@ public partial class App : System.Windows.Application
 
         _tray = new TrayIconService();
         _tray.OpenPickerRequested += ShowPickerWindow;
+        _tray.ControlCenterRequested += ShowControlCenterWindow;
+        _tray.NextCornerRequested += () => _coordinator.TeleportToNextCorner();
         _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
         _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
         _tray.ToggleClickThroughRequested += () => _coordinator.ToggleClickThrough();
@@ -67,8 +79,12 @@ public partial class App : System.Windows.Application
             var report = _coordinator.DetachAndRestore();
             _tray.ShowBalloon("GhostGal 应急恢复", report.Summary);
             _picker?.RefreshAll();
+            _controlCenter?.RefreshAll();
         };
         _tray.ExitRequested += ShutdownCleanly;
+
+        _coordinator.RoiCropRequested += ShowRoiCropEditor;
+        _coordinator.ControlCenterRequested += ShowControlCenterWindow;
 
         _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
         _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
@@ -86,6 +102,67 @@ public partial class App : System.Windows.Application
         _picker.RefreshAll();
         _picker.Show();
         _picker.Activate();
+    }
+
+    private void ShowControlCenterWindow()
+    {
+        if (_coordinator is null) return;
+        if (_controlCenter is null || !_controlCenter.IsLoaded)
+        {
+            _controlCenter = new ControlCenterWindow(_coordinator);
+        }
+        _controlCenter.RefreshAll();
+        _controlCenter.Show();
+        _controlCenter.Activate();
+    }
+
+    private void ShowRoiCropEditor()
+    {
+        if (_coordinator is null || _overlayHost is null || _coordinator.ActiveProfile is null) return;
+        if (_roiEditor is not null && _roiEditor.IsLoaded)
+        {
+            _roiEditor.Activate();
+            return;
+        }
+
+        var stageScreen = _overlayHost.GetStageScreenRect();
+        if (!stageScreen.HasValue) return;
+
+        var priorCrop = _coordinator.CurrentViewMode == GhostGal.Core.Profiles.OverlayViewMode.CroppedStrip
+            ? _coordinator.ActiveProfile.DialogueRoi
+            : null;
+        // Show full uncropped frame beneath the live adorner so user can see the whole scene while dragging ROI.
+        _overlayHost.Renderer.SetCropRect(null);
+
+        _roiEditor = new RoiCropEditorWindow(
+            stageScreen.Value,
+            _overlayHost.StageSize,
+            _overlayHost.Renderer.LastSourceSize,
+            _coordinator.ActiveProfile.DialogueRoi);
+
+        _roiEditor.Completed += result =>
+        {
+            _roiEditor = null;
+            if (result is null)
+            {
+                _overlayHost?.Renderer.SetCropRect(priorCrop);
+                return;
+            }
+
+            if (result.IsSpeakerRoi)
+            {
+                _coordinator?.ApplySpeakerRoi(result.Roi);
+                _overlayHost?.Renderer.SetCropRect(priorCrop);
+            }
+            else
+            {
+                _coordinator?.ApplyDialogueRoi(result.Roi, switchToCroppedStrip: true);
+            }
+            _controlCenter?.RefreshAll();
+        };
+
+        _roiEditor.Show();
+        _roiEditor.Activate();
     }
 
     private async Task<int> RunBenchmarkModeAsync(long targetHwnd, string outPath)
@@ -236,7 +313,9 @@ public partial class App : System.Windows.Application
     private void ShutdownCleanly()
     {
         TryEmergencyRestoreOnExit(allowUiTeardown: true);
-        _picker?.Close();
+        try { _roiEditor?.Close(); } catch { }
+        try { _controlCenter?.Close(); } catch { }
+        try { _picker?.Close(); } catch { }
         _tray?.Dispose();
         _coordinator?.Dispose();
         _overlayHost?.Dispose();

@@ -1,0 +1,675 @@
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using GhostGal.App.Services;
+using GhostGal.App.Theming;
+using GhostGal.Core.Hotkeys;
+using GhostGal.Core.Profiles;
+using GhostGal.Core.Theming;
+using GhostGal.Platform.Win32;
+using MediaBrush = System.Windows.Media.Brush;
+using WpfButton = System.Windows.Controls.Button;
+using WpfClipboard = System.Windows.Clipboard;
+using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+
+namespace GhostGal.App.Views;
+
+public sealed record HotkeyRowItem(
+    HotkeyAction Action,
+    string ActionLabel,
+    string ChordText,
+    string StatusText,
+    string RecordButtonText,
+    MediaBrush StatusBrush,
+    MediaBrush RowBorderBrush);
+
+public sealed record GameActionRowItem(
+    GameActionType ActionType,
+    string ActionLabel,
+    string BindingSummary,
+    string CaptureButtonText);
+
+public partial class ControlCenterWindow : Window
+{
+    private readonly AppLifecycleCoordinator _coordinator;
+    private List<HotkeyBinding> _draftHotkeys = [];
+    private HotkeyAction? _recordingHotkeyAction;
+    private GameActionType? _recordingGameAction;
+    private bool _suppressControlEvents;
+    private bool _micaEnabled;
+
+    public ControlCenterWindow(AppLifecycleCoordinator coordinator)
+    {
+        InitializeComponent();
+        _coordinator = coordinator;
+
+        ThemeManager.Instance.ThemeChanged += OnThemeChanged;
+        _coordinator.ProfileChanged += OnCoordinatorChanged;
+        _coordinator.ViewModeChanged += OnCoordinatorViewModeChanged;
+        _coordinator.HotkeysChanged += OnCoordinatorHotkeysChanged;
+        _coordinator.WarningChanged += OnCoordinatorWarningChanged;
+        Closed += OnWindowClosed;
+
+        ApplyThemeVisuals();
+        RefreshAll();
+    }
+
+    private void OnWindowLoaded(object sender, RoutedEventArgs e) => ApplyDwmBackdrop();
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        CancelPendingRecording(resumeHotkeys: true);
+        ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
+        _coordinator.ProfileChanged -= OnCoordinatorChanged;
+        _coordinator.ViewModeChanged -= OnCoordinatorViewModeChanged;
+        _coordinator.HotkeysChanged -= OnCoordinatorHotkeysChanged;
+        _coordinator.WarningChanged -= OnCoordinatorWarningChanged;
+    }
+
+    private void OnThemeChanged(ResolvedTheme _)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                ApplyThemeVisuals();
+                ApplyDwmBackdrop();
+                RefreshHotkeyRows();
+            });
+            return;
+        }
+        ApplyThemeVisuals();
+        ApplyDwmBackdrop();
+        RefreshHotkeyRows();
+    }
+
+    private void OnCoordinatorChanged(GameProfile? _) => DispatchRefresh();
+    private void OnCoordinatorViewModeChanged(OverlayViewMode _) => DispatchRefresh();
+    private void OnCoordinatorHotkeysChanged(IReadOnlyList<HotkeyRegistrationResult> _) => DispatchRefresh();
+    private void OnCoordinatorWarningChanged(string? _) => DispatchRefresh();
+
+    private void DispatchRefresh()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(RefreshAll);
+            return;
+        }
+        RefreshAll();
+    }
+
+    private void ApplyThemeVisuals()
+    {
+        ThemeManager.Instance.ApplyToResourceDictionary(Resources, micaBackdropEnabled: _micaEnabled);
+        BtnThemeMode.Content = ThemeManager.Instance.ModeDisplayLabel;
+    }
+
+    private void ApplyDwmBackdrop()
+    {
+        nint hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == nint.Zero) return;
+
+        bool isDark = ThemeManager.Instance.CurrentResolvedTheme == ResolvedTheme.Dark;
+        _micaEnabled = SystemThemeInterop.TryApplyDwmWindowAppearance(hwnd, isDark, enableMicaBackdrop: true, smallRoundedCorners: false);
+        ThemeManager.Instance.ApplyToResourceDictionary(Resources, micaBackdropEnabled: _micaEnabled);
+        Background = _micaEnabled ? System.Windows.Media.Brushes.Transparent : (MediaBrush)Resources["WindowBaseBrush"];
+    }
+
+    public void RefreshAll()
+    {
+        _suppressControlEvents = true;
+        try
+        {
+            var profile = _coordinator.ActiveProfile;
+            bool attached = profile is not null && _coordinator.AttachedTarget is not null;
+
+            TxtHeaderSubtitle.Text = attached
+                ? $"当前附着：{_coordinator.AttachedTarget!.ProcessName} · 视图：{_coordinator.CurrentViewMode} · 收纳：{profile!.StowStrategy}"
+                : "未附着游戏 · 可预先调整全局快捷键与外观设置";
+
+            // Tab 1: View & Stealth
+            BtnModeFull.IsEnabled = attached;
+            BtnModeCrop.IsEnabled = attached;
+            BtnEditRoi.IsEnabled = attached;
+            BtnClearRoi.IsEnabled = attached && profile?.DialogueRoi is not null;
+            BtnNextCorner.IsEnabled = attached;
+            BtnNextMonitor.IsEnabled = attached;
+            SliderNormalAlpha.IsEnabled = attached;
+            SliderDodgedAlpha.IsEnabled = attached;
+            SliderDesaturation.IsEnabled = attached;
+            ChkExcludeCapture.IsEnabled = attached;
+
+            if (profile is not null)
+            {
+                TxtRoiSummary.Text = profile.DialogueRoi is { } r
+                    ? $"当前对话框 ROI：X={r.X:P0}, Y={r.Y:P0}, W={r.Width:P0}, H={r.Height:P0}" +
+                      (profile.SpeakerRoi is { } sr ? $" | 角色名 ROI：{sr.Width:P0}×{sr.Height:P0}" : string.Empty)
+                    : "当前对话框 ROI：未配置（切入局部对话条时将自动唤起框选）";
+
+                SliderNormalAlpha.Value = profile.NormalAlpha;
+                TxtNormalAlphaValue.Text = $"{Math.Round(profile.NormalAlpha * 100.0 / 255.0):F0}%";
+                SliderDodgedAlpha.Value = profile.DodgedAlpha;
+                TxtDodgedAlphaValue.Text = $"{Math.Round(profile.DodgedAlpha * 100.0 / 255.0):F0}%";
+                SliderDesaturation.Value = Math.Round(profile.DesaturationAmount * 100.0);
+                TxtDesatValue.Text = $"{Math.Round(profile.DesaturationAmount * 100.0):F0}%";
+                ChkExcludeCapture.IsChecked = profile.ExcludeFromCapture;
+            }
+
+            // Tab 2: Hotkeys
+            if (!_recordingHotkeyAction.HasValue)
+            {
+                _draftHotkeys = _coordinator.GetActiveHotkeyBindings().ToList();
+            }
+            TxtHotkeyPresetStatus.Text = $"当前预设：{FormatPresetName(_coordinator.CurrentSettings.ActiveHotkeyPreset)}";
+            RefreshHotkeyRows();
+
+            // Tab 3: Profile & Actions
+            ChkBossHideTarget.IsEnabled = attached;
+            if (profile is not null)
+            {
+                string shortKey = profile.ProfileKey.Length > 8 ? profile.ProfileKey[..8] : profile.ProfileKey;
+                TxtProfileHeader.Text = $"{profile.ExeFileName}  (Profile #{shortKey})";
+                TxtProfileMeta.Text = $"收纳策略：{profile.StowStrategy} · 输入模式：{profile.InputStrategy}（纯 PostMessage 零注入）";
+                ChkBossHideTarget.IsChecked = profile.BossKeyHideTargetWindow;
+            }
+            else
+            {
+                TxtProfileHeader.Text = "当前未附着游戏";
+                TxtProfileMeta.Text = "附着任意 Galgame 后将自动加载并持久化专属配置档（PostMessageOnly 零注入模式）。";
+                ChkBossHideTarget.IsChecked = true;
+            }
+            RefreshGameActionRows();
+
+            // Tab 4: Diagnostics
+            RefreshDiagnostics();
+        }
+        finally
+        {
+            _suppressControlEvents = false;
+        }
+    }
+
+    private void RefreshHotkeyRows()
+    {
+        var duplicates = HotkeyConflictDetector.FindDuplicates(_draftHotkeys);
+        var dupActions = new HashSet<HotkeyAction>();
+        foreach (var c in duplicates)
+        {
+            dupActions.Add(c.FirstAction);
+            dupActions.Add(c.SecondAction);
+        }
+
+        var osResults = _coordinator.LastHotkeyResults.ToDictionary(r => r.Binding.Action);
+        var borderSubtle = (MediaBrush)Resources["BorderSubtleBrush"];
+        var dangerBorder = (MediaBrush)Resources["DangerBorderBrush"];
+        var dangerFg = (MediaBrush)Resources["DangerFgBrush"];
+        var warnFg = (MediaBrush)Resources["WarningSubtleTextBrush"];
+        var successFg = (MediaBrush)Resources["SuccessFgBrush"];
+        var mutedFg = (MediaBrush)Resources["TextMutedBrush"];
+        var accentFg = (MediaBrush)Resources["AccentBrush"];
+
+        var rows = new List<HotkeyRowItem>(_draftHotkeys.Count);
+        var osFailedNames = new List<string>();
+
+        foreach (var b in _draftHotkeys)
+        {
+            bool isRecording = _recordingHotkeyAction == b.Action;
+            bool hasDup = dupActions.Contains(b.Action);
+            bool hasOsFail = osResults.TryGetValue(b.Action, out var osRes) && !osRes.Succeeded;
+            if (hasOsFail) osFailedNames.Add($"{FormatHotkeyAction(b.Action)} (err {osRes!.Win32Error})");
+
+            string status;
+            MediaBrush statusBrush;
+            MediaBrush rowBorder = borderSubtle;
+
+            if (isRecording)
+            {
+                status = "等待按键...";
+                statusBrush = accentFg;
+                rowBorder = (MediaBrush)Resources["AccentBrush"];
+            }
+            else if (hasDup)
+            {
+                status = "重复冲突";
+                statusBrush = dangerFg;
+                rowBorder = dangerBorder;
+            }
+            else if (b.VirtualKey == 0)
+            {
+                status = "未绑定";
+                statusBrush = mutedFg;
+            }
+            else if (hasOsFail)
+            {
+                status = osRes!.Win32Error == 1409 ? "系统占用(1409)" : $"失败({osRes.Win32Error})";
+                statusBrush = warnFg;
+                rowBorder = (MediaBrush)Resources["WarningBorderBrush"];
+            }
+            else
+            {
+                status = osRes is not null ? "已注册" : "待附着生效";
+                statusBrush = osRes is not null ? successFg : mutedFg;
+            }
+
+            rows.Add(new HotkeyRowItem(
+                Action: b.Action,
+                ActionLabel: FormatHotkeyAction(b.Action),
+                ChordText: isRecording ? "请按下组合键..." : HotkeyFormatter.Format(b.Modifiers, b.VirtualKey),
+                StatusText: status,
+                RecordButtonText: isRecording ? "取消录键" : "录键",
+                StatusBrush: statusBrush,
+                RowBorderBrush: rowBorder));
+        }
+
+        HotkeyRowsList.ItemsSource = rows;
+
+        if (_recordingHotkeyAction.HasValue)
+        {
+            HotkeyBanner.Visibility = Visibility.Visible;
+            TxtHotkeyBanner.Text = $"正在录制「{FormatHotkeyAction(_recordingHotkeyAction.Value)}」：请按下组合键（如 Ctrl+Alt+K / Alt+Num1 / Alt+F9），Esc 取消，Backspace 清空。全局热键已暂停，避免误触。";
+        }
+        else if (duplicates.Count > 0)
+        {
+            HotkeyBanner.Visibility = Visibility.Visible;
+            TxtHotkeyBanner.Text = $"检测到 {duplicates.Count} 处重复按键冲突（已红框高亮），请修改冲突项后再保存注册。";
+        }
+        else if (osFailedNames.Count > 0)
+        {
+            HotkeyBanner.Visibility = Visibility.Visible;
+            TxtHotkeyBanner.Text = $"以下快捷键与系统或其他应用冲突：{string.Join("、", osFailedNames)}；其余热键仍正常工作，可点击「录键」或切换预设规避。";
+        }
+        else
+        {
+            HotkeyBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RefreshGameActionRows()
+    {
+        var bindings = _coordinator.ActiveProfile?.ActionBindings
+            ?? GameEnginePresets.BuildBindings(GameEnginePreset.UniversalAdv);
+
+        var rows = new List<GameActionRowItem>();
+        foreach (var act in Enum.GetValues<GameActionType>())
+        {
+            bindings.TryGetValue(act, out var b);
+            b ??= GameActionBinding.Unbound;
+            bool rec = _recordingGameAction == act;
+
+            string summary = b.Kind switch
+            {
+                GameActionInputKind.Key => $"按键: {HotkeyFormatter.FormatVirtualKey(b.VirtualKey)}",
+                GameActionInputKind.Wheel => b.WheelDelta > 0 ? $"滚轮向上 (+{b.WheelDelta})" : $"滚轮向下 ({b.WheelDelta})",
+                GameActionInputKind.ClientClick => $"点击: ({b.NormalizedX:P0}, {b.NormalizedY:P0})",
+                _ => "未绑定",
+            };
+
+            rows.Add(new GameActionRowItem(
+                act,
+                FormatGameAction(act),
+                rec ? "请按下单个游戏按键 (Esc 取消)..." : summary,
+                rec ? "取消" : "捕获按键"));
+        }
+
+        GameActionRowsList.ItemsSource = rows;
+        TxtActionRecordHint.Visibility = _recordingGameAction.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (_recordingGameAction.HasValue)
+        {
+            TxtActionRecordHint.Text = $"正在为「{FormatGameAction(_recordingGameAction.Value)}」捕获目标按键：按下任意键保存（Esc 取消）。";
+        }
+    }
+
+    private void RefreshDiagnostics()
+    {
+        string backend = _coordinator.AttachedHost?.Renderer.ActiveBackend.ToString() ?? "未附着";
+        var borderless = _coordinator.LastBorderlessStatus;
+        string borderlessText = borderless is null
+            ? "未探测"
+            : $"API={borderless.ApiAvailable}, Auth={borderless.AccessStatus}, SetOk={borderless.PropertySetSucceeded}, Readback={borderless.ReadbackIsBorderRequired}";
+        TxtDiagSummary.Text = $"渲染后端：{backend}  |  WGC 去黄框：{borderlessText}";
+        TxtDiagWarnings.Text = string.IsNullOrWhiteSpace(_coordinator.ActiveWarning)
+            ? "当前活动告警：无"
+            : $"当前活动告警：{_coordinator.ActiveWarning}";
+
+        var sb = new StringBuilder();
+        foreach (var entry in _coordinator.Log.Snapshot().Reverse())
+        {
+            sb.AppendLine($"[{entry.TimestampUtc:HH:mm:ss}] [{entry.Level}] {entry.Message}");
+        }
+        TxtDiagLogs.Text = sb.ToString();
+    }
+
+    private void OnMainTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source == MainTabs)
+        {
+            CancelPendingRecording(resumeHotkeys: true);
+        }
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, WpfKeyEventArgs e)
+    {
+        if (_recordingHotkeyAction.HasValue)
+        {
+            HandleHotkeyRecordKey(e);
+            return;
+        }
+
+        if (_recordingGameAction.HasValue)
+        {
+            HandleGameActionRecordKey(e);
+        }
+    }
+
+    private void HandleHotkeyRecordKey(WpfKeyEventArgs e)
+    {
+        e.Handled = true;
+        var targetAction = _recordingHotkeyAction!.Value;
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key == Key.Escape)
+        {
+            CancelPendingRecording(resumeHotkeys: true);
+            return;
+        }
+
+        if (key == Key.Back)
+        {
+            UpdateDraftBinding(targetAction, HotkeyModifiers.None, 0);
+            _recordingHotkeyAction = null;
+            CommitDraftHotkeysIfConflictFree();
+            return;
+        }
+
+        if (IsPureModifierKey(key)) return;
+
+        uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0) return;
+
+        HotkeyModifiers mods = HotkeyModifiers.NoRepeat;
+        var wpfMods = Keyboard.Modifiers;
+        if (wpfMods.HasFlag(ModifierKeys.Control)) mods |= HotkeyModifiers.Control;
+        if (wpfMods.HasFlag(ModifierKeys.Alt)) mods |= HotkeyModifiers.Alt;
+        if (wpfMods.HasFlag(ModifierKeys.Shift)) mods |= HotkeyModifiers.Shift;
+        if (wpfMods.HasFlag(ModifierKeys.Windows)) mods |= HotkeyModifiers.Win;
+
+        bool isFunctionOrNumpad = (vk >= 0x70 && vk <= 0x87) || (vk >= 0x60 && vk <= 0x6F);
+        if ((mods & ~HotkeyModifiers.NoRepeat) == HotkeyModifiers.None && !isFunctionOrNumpad)
+        {
+            HotkeyBanner.Visibility = Visibility.Visible;
+            TxtHotkeyBanner.Text = "为避免误拦正常输入，普通按键请至少搭配一个修饰键（Ctrl / Alt / Shift），或使用 F 键 / 小键盘。";
+            return;
+        }
+
+        UpdateDraftBinding(targetAction, mods, vk);
+        _recordingHotkeyAction = null;
+        CommitDraftHotkeysIfConflictFree();
+    }
+
+    private void HandleGameActionRecordKey(WpfKeyEventArgs e)
+    {
+        e.Handled = true;
+        var actionType = _recordingGameAction!.Value;
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key == Key.Escape)
+        {
+            _recordingGameAction = null;
+            RefreshGameActionRows();
+            return;
+        }
+
+        uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0 || vk > ushort.MaxValue) return;
+
+        _recordingGameAction = null;
+        _coordinator.UpdateActiveProfile(p =>
+        {
+            var next = new Dictionary<GameActionType, GameActionBinding>(p.ActionBindings)
+            {
+                [actionType] = GameActionBinding.FromKey((ushort)vk),
+            };
+            return p with { ActionBindings = next };
+        });
+        TxtFooter.Text = $"已更新「{FormatGameAction(actionType)}」为按键 {HotkeyFormatter.FormatVirtualKey(vk)}。";
+        RefreshGameActionRows();
+    }
+
+    private void UpdateDraftBinding(HotkeyAction action, HotkeyModifiers mods, uint vk)
+    {
+        int idx = _draftHotkeys.FindIndex(b => b.Action == action);
+        var updated = new HotkeyBinding(action, mods, vk);
+        if (idx >= 0) _draftHotkeys[idx] = updated;
+        else _draftHotkeys.Add(updated);
+    }
+
+    private void CommitDraftHotkeysIfConflictFree()
+    {
+        var duplicates = HotkeyConflictDetector.FindDuplicates(_draftHotkeys);
+        if (duplicates.Count > 0)
+        {
+            _coordinator.ResumeHotkeysAfterRecording();
+            RefreshHotkeyRows();
+            return;
+        }
+
+        _coordinator.ApplyHotkeySettings(HotkeyPresetKind.Custom, _draftHotkeys);
+        TxtFooter.Text = "自定义快捷键已保存并重新注册。";
+        RefreshAll();
+    }
+
+    private void CancelPendingRecording(bool resumeHotkeys)
+    {
+        bool wasHotkeyRecording = _recordingHotkeyAction.HasValue;
+        _recordingHotkeyAction = null;
+        _recordingGameAction = null;
+        if (wasHotkeyRecording && resumeHotkeys)
+        {
+            _coordinator.ResumeHotkeysAfterRecording();
+        }
+        RefreshHotkeyRows();
+        RefreshGameActionRows();
+    }
+
+    private void OnCycleThemeClick(object sender, RoutedEventArgs e)
+    {
+        var mode = ThemeManager.Instance.CycleMode();
+        _coordinator.PersistThemeMode(mode);
+    }
+
+    private void OnSwitchFullVisualClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.FullVisual);
+    private void OnSwitchCroppedStripClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.CroppedStrip);
+    private void OnOpenRoiEditorClick(object sender, RoutedEventArgs e) => _coordinator.RequestOpenRoiCropEditor();
+    private void OnClearRoiClick(object sender, RoutedEventArgs e) => _coordinator.ApplyDialogueRoi(null, switchToCroppedStrip: false);
+    private void OnAlphaDownClick(object sender, RoutedEventArgs e) => _coordinator.StepNormalOpacity(-10);
+    private void OnAlphaUpClick(object sender, RoutedEventArgs e) => _coordinator.StepNormalOpacity(+10);
+    private void OnNextCornerClick(object sender, RoutedEventArgs e) => _coordinator.TeleportToNextCorner();
+    private void OnNextMonitorClick(object sender, RoutedEventArgs e)
+    {
+        if (!_coordinator.MoveToNextMonitor())
+        {
+            TxtFooter.Text = "当前仅检测到单显示器，无需跨屏切换。";
+        }
+    }
+
+    private void OnNormalAlphaChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 38, 255);
+        TxtNormalAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
+        _coordinator.UpdateActiveProfile(p => p with { NormalAlpha = val });
+    }
+
+    private void OnDodgedAlphaChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 13, 200);
+        TxtDodgedAlphaValue.Text = $"{Math.Round(val * 100.0 / 255.0):F0}%";
+        _coordinator.UpdateActiveProfile(p => p with { DodgedAlpha = val });
+    }
+
+    private void OnDesaturationChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        float amount = (float)Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        TxtDesatValue.Text = $"{Math.Round(amount * 100.0):F0}%";
+        _coordinator.UpdateActiveProfile(p => p with { DesaturationAmount = amount });
+    }
+
+    private void OnExcludeCaptureChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        bool exclude = ChkExcludeCapture.IsChecked == true;
+        _coordinator.UpdateActiveProfile(p => p with { ExcludeFromCapture = exclude });
+    }
+
+    private void OnBossHideTargetChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator.ActiveProfile is null) return;
+        bool hide = ChkBossHideTarget.IsChecked == true;
+        _coordinator.UpdateActiveProfile(p => p with { BossKeyHideTargetWindow = hide });
+    }
+
+    private void OnPresetDefaultSafeClick(object sender, RoutedEventArgs e) => ApplyPreset(HotkeyPresetKind.DefaultSafe);
+    private void OnPresetNumpadClick(object sender, RoutedEventArgs e) => ApplyPreset(HotkeyPresetKind.Numpad);
+    private void OnPresetFunctionKeysClick(object sender, RoutedEventArgs e) => ApplyPreset(HotkeyPresetKind.FunctionKeys);
+
+    private void ApplyPreset(HotkeyPresetKind preset)
+    {
+        _recordingHotkeyAction = null;
+        var list = HotkeyPresets.GetPreset(preset);
+        _draftHotkeys = list.ToList();
+        _coordinator.ApplyHotkeySettings(preset, list);
+        TxtFooter.Text = $"已切换热键预设：{FormatPresetName(preset)}。";
+        RefreshAll();
+    }
+
+    private void OnRecordHotkeyRowClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not HotkeyAction action) return;
+        if (_recordingHotkeyAction == action)
+        {
+            CancelPendingRecording(resumeHotkeys: true);
+            return;
+        }
+
+        _recordingGameAction = null;
+        _recordingHotkeyAction = action;
+        _coordinator.SuspendHotkeysForRecording();
+        RefreshHotkeyRows();
+        Focus();
+    }
+
+    private void OnClearHotkeyRowClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not HotkeyAction action) return;
+        _recordingHotkeyAction = null;
+        UpdateDraftBinding(action, HotkeyModifiers.None, 0);
+        CommitDraftHotkeysIfConflictFree();
+    }
+
+    private void OnEngineUniversalClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.UniversalAdv);
+    private void OnEngineKirikiriClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.KirikiriArtemis);
+    private void OnEngineRenPyClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.RenPy);
+    private void OnEngineUnityClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.Unity);
+
+    private void ApplyEnginePreset(GameEnginePreset preset)
+    {
+        if (_coordinator.ActiveProfile is null) return;
+        _coordinator.UpdateActiveProfile(p => p with { ActionBindings = GameEnginePresets.BuildBindings(preset) });
+        TxtFooter.Text = $"已套用引擎模板：{preset}。";
+        RefreshGameActionRows();
+    }
+
+    private void OnCaptureGameActionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not GameActionType action || _coordinator.ActiveProfile is null) return;
+        _recordingGameAction = _recordingGameAction == action ? null : action;
+        RefreshGameActionRows();
+        Focus();
+    }
+
+    private void OnClearGameActionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not GameActionType action || _coordinator.ActiveProfile is null) return;
+        _recordingGameAction = null;
+        _coordinator.UpdateActiveProfile(p =>
+        {
+            var next = new Dictionary<GameActionType, GameActionBinding>(p.ActionBindings)
+            {
+                [action] = GameActionBinding.Unbound,
+            };
+            return p with { ActionBindings = next };
+        });
+        RefreshGameActionRows();
+    }
+
+    private void OnRefreshLogsClick(object sender, RoutedEventArgs e) => RefreshDiagnostics();
+
+    private void OnCopyLogsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            WpfClipboard.SetText(TxtDiagLogs.Text);
+            TxtFooter.Text = "已复制脱敏诊断日志到剪贴板。";
+        }
+        catch { }
+    }
+
+    private void OnEmergencyRestoreClick(object sender, RoutedEventArgs e)
+    {
+        var report = _coordinator.DetachAndRestore();
+        TxtFooter.Text = $"应急还原结果：{report.Summary}";
+        RefreshAll();
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private static bool IsPureModifierKey(Key key) =>
+        key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin or Key.System;
+
+    private static string FormatPresetName(HotkeyPresetKind preset) =>
+        preset switch
+        {
+            HotkeyPresetKind.Numpad => "小键盘 (Alt+Num)",
+            HotkeyPresetKind.FunctionKeys => "F 键 (Alt+F6~F12)",
+            HotkeyPresetKind.Custom => "自定义",
+            _ => "安全默认 (Ctrl+Alt)",
+        };
+
+    private static string FormatHotkeyAction(HotkeyAction action) =>
+        action switch
+        {
+            HotkeyAction.BossKey => "老板键（隐身/恢复）",
+            HotkeyAction.ToggleClickThrough => "切换鼠标穿透锁定",
+            HotkeyAction.AdvanceNext => "推进下一句对话",
+            HotkeyAction.BacklogUp => "滚轮回看（上）",
+            HotkeyAction.BacklogDown => "滚轮回看（下）",
+            HotkeyAction.EmergencyRestore => "应急全量还原",
+            HotkeyAction.ToggleCropStrip => "切换局部对话裁切",
+            HotkeyAction.NextCorner => "四角瞬移",
+            HotkeyAction.NextMonitor => "切换显示器",
+            HotkeyAction.AutoToggle => "Auto 自动推进",
+            HotkeyAction.SkipToggle => "Skip 快进",
+            HotkeyAction.HideGameUi => "隐藏游戏对话框",
+            HotkeyAction.OpacityUp => "增加透明度 (+10%)",
+            HotkeyAction.OpacityDown => "降低透明度 (-10%)",
+            _ => action.ToString(),
+        };
+
+    private static string FormatGameAction(GameActionType action) =>
+        action switch
+        {
+            GameActionType.Next => "推进下一句 (Next)",
+            GameActionType.Auto => "自动阅读 (Auto)",
+            GameActionType.Skip => "快进跳过 (Skip)",
+            GameActionType.BacklogUp => "回看上一条 (BacklogUp)",
+            GameActionType.BacklogDown => "回看下一条 (BacklogDown)",
+            GameActionType.HideGameUi => "隐藏界面 (HideGameUi)",
+            GameActionType.BossPauseKey => "老板键前补发暂停键",
+            _ => action.ToString(),
+        };
+}

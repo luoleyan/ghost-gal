@@ -20,6 +20,11 @@
           MouseLeftButtonDown="OnDragAreaMouseDown">
     <DockPanel LastChildFill="True">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="BtnCrop"
+                Content="裁切"
+                Style="{StaticResource GhostChromeButtonStyle}"
+                ToolTip="切换完整画面 / 局部对话条裁切 (Ctrl+Alt+C)"
+                Click="OnCropClick" />
         <Button x:Name="BtnLock"
                 Content="穿透"
                 Style="{StaticResource GhostChromeButtonStyle}"
@@ -35,6 +40,11 @@
                 Style="{StaticResource GhostChromeDangerButtonStyle}"
                 ToolTip="老板键立即隐身 (Ctrl+Alt+B)"
                 Click="OnBossClick" />
+        <Button x:Name="BtnControlCenter"
+                Content="设置"
+                Style="{StaticResource GhostChromeButtonStyle}"
+                ToolTip="打开 GhostGal 控制中心（视图/热键/游戏配置）"
+                Click="OnControlCenterClick" />
         <Button x:Name="BtnPicker"
                 Content="选窗"
                 Style="{StaticResource GhostChromeButtonStyle}"
@@ -61,7 +71,7 @@
                    Margin="0,0,6,0"
                    VerticalAlignment="Center" />
         <TextBlock x:Name="TxtTarget"
-                   Text="GhostGal M1"
+                   Text="GhostGal"
                    Foreground="{DynamicResource TextPrimaryBrush}"
                    FontFamily="Cascadia Mono, Consolas, Segoe UI"
                    FontSize="12"

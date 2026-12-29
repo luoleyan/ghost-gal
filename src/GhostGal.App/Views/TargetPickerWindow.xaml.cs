@@ -233,7 +233,8 @@ public partial class TargetPickerWindow : Window
 
     private void OnThemeToggleClick(object sender, RoutedEventArgs e)
     {
-        ThemeManager.Instance.CycleMode();
+        var next = ThemeManager.Instance.CycleMode();
+        _coordinator.PersistThemeMode(next);
     }
 
     private void OnRefreshClick(object sender, RoutedEventArgs e)
@@ -265,6 +266,19 @@ public partial class TargetPickerWindow : Window
         if (idx >= 0)
         {
             NudgeAmbientGlow(12 + ((idx % 4) * 14), -8 + ((idx % 3) * 10));
+        }
+
+        if (ListCandidates.SelectedItem is CandidateDisplayRow row)
+        {
+            var savedProfile = _coordinator.FindProfileForCandidate(row.Raw);
+            if (savedProfile is not null)
+            {
+                OptZBottom.IsChecked = savedProfile.StowStrategy == StowStrategy.ZBottomAndHideTaskbar;
+                OptOffscreen.IsChecked = savedProfile.StowStrategy == StowStrategy.OffscreenAndHideTaskbar;
+                OptKeepInPlace.IsChecked = savedProfile.StowStrategy == StowStrategy.KeepInPlace;
+                ChkExcludeCapture.IsChecked = savedProfile.ExcludeFromCapture;
+                TxtFooterStatus.Text = $"已匹配历史配置：{savedProfile.ExeFileName}（{savedProfile.StowStrategy}{(savedProfile.DialogueRoi.HasValue ? " · 含对话 ROI" : string.Empty)}）";
+            }
         }
     }
 
@@ -312,23 +326,8 @@ public partial class TargetPickerWindow : Window
             return;
         }
 
-        if (ChkExcludeCapture.IsChecked == true)
-        {
-            var (ok, err) = _overlayHost.SetExcludeFromCapture(true);
-            if (!ok)
-            {
-                _coordinator.SetWarning("wda", $"防录屏 API 返回失败 (Win32 err {err})");
-            }
-            else
-            {
-                _coordinator.ClearWarning("wda");
-            }
-        }
-        else
-        {
-            _overlayHost.SetExcludeFromCapture(false);
-            _coordinator.ClearWarning("wda");
-        }
+        bool exclude = ChkExcludeCapture.IsChecked == true;
+        _coordinator.UpdateActiveProfile(p => p with { ExcludeFromCapture = exclude });
 
         Hide();
     }
