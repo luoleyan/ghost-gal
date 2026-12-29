@@ -10,10 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.0] - 2026-12-29
 
 ### Added
-- **单文件与自包含 Release 打包支持**：
+- **单文件与自包含 Release 打包支持 (`a4b3982`, Tag `v0.3.0`)**：
   - 将 `CropBlit.hlsl` 改为 `GhostGal.Capture` 内嵌资源（`EmbeddedResource`），确保单文件 `.exe` 在任意空白目录独立双击运行不依赖外部 `Shaders/` 散落文件。
-  - 新增可复现发布脚本 `scripts/publish-release.ps1`，同时产出 **Windows x64 自包含单文件（免安装 .NET 运行时）**、**轻量框架依赖单文件**、便携 `.zip` 与 `SHA256SUMS.txt` 校验清单，并补充程序集版本元数据（`0.3.0`）。
-- **应用品牌图标体系与零常驻开销 Fluent 交互动效 (`feat/brand-icon-fluent-motion`)**：
+  - 新增可复现发布脚本 `scripts/publish-release.ps1`，同时产出 **Windows x64 自包含单文件（`84.31 MB`，免安装 .NET 运行时，空白目录实测 CPU `0.81%`）**、**轻量框架依赖单文件（`41.37 MB`，空白目录实测 PWS `57.87 MB` / CPU `0.60%`）**、便携 `.zip`（`78.50 MB`）与 `SHA256SUMS.txt` 校验清单，并上架 GitHub Release `v0.3.0`。
+- **应用品牌图标体系与零常驻开销 Fluent 交互动效 (`b2e21e4`, PR #4)**：
   - 品牌图标「灵境幻窗」（`docs/assets/ghostgal-icon.svg` & `src/GhostGal.App/Assets/ghostgal.ico`）：含 `16–256px` 8 档超采样多分辨率 `.ico`（16/24px 托盘小尺寸独立高对比度优化），嵌入可执行文件 `<ApplicationIcon>`、窗口标题栏与任务栏；同步更新明暗主题 `docs/assets/hero-dark.svg` / `hero-light.svg`。
   - 状态感知动态系统托盘图标（`AppIconFactory` + `TrayIconService`）：自动在待机（`Standby`）、投影中（`Attached` 翡翠角标）、文本伪装（`Disguise` 青蓝低调态）与老板键隐身（`BossHidden` 极简灰阶态）间零轮询瞬切，释放前清理 `HICON` 零泄漏。
   - 系统主题与强调色联动交互矢量徽标（`GhostGalLogo`）与零常驻开销 GPU 缓存极光背景（`FluentAmbientBackdrop`）：纯事件驱动（30Hz 节流光标光斑与视差、切页/选卡极光滑移、深浅主题交叉淡入、卡片悬停微光边框、顶栏状态点模式色随动、`StealthTextView` 新句淡入），遵循 Windows `SystemParameters.ClientAreaAnimation` 减弱动态效果设置，静止时 **0% 额外 CPU**。

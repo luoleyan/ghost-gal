@@ -11,17 +11,22 @@
 1. **严格零注入（Zero-Injection）**：
    - 禁止在 `src/` 中引入 `CreateRemoteThread`、`WriteProcessMemory`、`ReadProcessMemory`、`VirtualAllocEx`、`SetWindowsHookEx`（`WH_KEYBOARD_LL` / `WH_MOUSE_LL`）、`GetAsyncKeyState`、`GWLP_HWNDPARENT` 或任何 DirectX / Vulkan Hook。
    - 全局热键必须仅使用 `RegisterHotKey` / `UnregisterHotKey`。
-   - 严禁未经架构评审在 `src/` 中引入 `SendInput`（实验性 Tier 2 键盘回退仅属于 M2 独立显式开关设计，M1 生产代码禁止包含 `SendInput`）。
+   - 严禁未经架构评审在 `src/` 中引入 `SendInput`（实验性 Tier 2 键盘回退目前保持延后，生产代码严守零 `SendInput`）。
    - 所有 Win32 / COM API 必须通过各项目 `NativeMethods.txt` 白名单经 `CsWin32` 显式引入，禁止随手堆砌未审计的 `[DllImport]`。
-2. **GPU 零回读（Zero GPU→CPU Readback）**：
-   - `src/GhostGal.Capture/` 中禁止出现 `ResourceUsage.Staging`、`CopyResource`、`Map` / `MapSubresource`（M3 OCR 差分采样需严格限制在受控独立路径，不得污染主渲染管线）。
+2. **Layer 1 GPU 零回读（Zero GPU→CPU Readback）**：
+   - `src/GhostGal.Capture/D3D11ProjectionRenderer.cs` 中禁止出现 `ResourceUsage.Staging`、`CopyResource`、`CopySubresourceRegion`、`Map` / `MapSubresource`。
+   - Layer 2 `TextDisguise` 的 8Hz ROI 差分采样必须物理隔离在 `src/GhostGal.Capture/RoiDiffSampler.cs`，仅在 `TextDisguise` 激活时分配，切离/老板键/解绑立即释放。
 3. **预写崩溃恢复 fail-closed 原则**：
    - 任何对外部目标窗口或音频状态的修改必须先持久化 `Intent`，再执行系统调用，并在回读确认后更新为 `Applied` 或 `Restored`。
    - 禁止覆盖尚未完成恢复的 `active-session.json`；禁止在进程身份无法验证或恢复状态不确定（`RestoreUncertain`）时删除恢复日志。
-4. **分层与只读归档边界**：
+4. **密钥与供应链完整性原则**：
+   - 翻译 API Key 必须经 Windows DPAPI（`CurrentUser`，`DpapiSecretStore`）加密存入独立 `secrets.bin`，严禁写入 `settings.json`、`profiles.json`、日志或异常提示。
+   - ONNX 模型导入/下载必须诚实区分“已通过预期 SHA-256 校验”与“仅记录本地哈希”，拒绝 HTTP 200 HTML 错页。
+5. **分层与只读归档边界**：
    - `src/GhostGal.Core` 必须保持纯 `net10.0`，零 Win32/WPF 依赖。
+   - `NativeOverlayWindowHost` 严禁启用 WPF `AllowsTransparency` 或 Win32 `CS_OWNDC`。
    - `spikes/` 为 Phase 0 历史验收归档目录，正式功能开发请勿修改 `spikes/`。
-5. **脱敏与诚实度量**：
+6. **脱敏与诚实度量**：
    - 文档、日志与验证报告禁止包含私人本机路径、密钥、无关进程标题。
    - 禁止把 `GhostGal.TestDummy` 自动化通过表述为真实商业 Galgame 兼容验收通过。
 
@@ -33,12 +38,12 @@
 
 - 从 `main` 切出特性或修复分支：`feat/<topic>`、`fix/<topic>`、`docs/<topic>`、`chore/<topic>`。
 - 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/)：
-  - `feat(core): ...` / `feat(win32): ...` / `feat(capture): ...` / `feat(app): ...`
+  - `feat(core): ...` / `feat(win32): ...` / `feat(capture): ...` / `feat(ocr): ...` / `feat(translate): ...` / `feat(ui): ...` / `feat(app): ...`
   - `fix(...): ...`、`docs(...): ...`、`test(...): ...`、`chore(...): ...`
 
 ### TDD 与本地验证要求
 
-提交 PR 前请在本地完成全量构建与测试，确保 **0 警告、0 错误**：
+提交 PR 前请在本地完成全量构建与全部 3 个测试套件验证，确保 **0 警告、0 错误**：
 
 ```powershell
 # 1. Debug & Release 构建
@@ -48,8 +53,14 @@ dotnet build GhostGal.sln -c Release
 # 2. 纯领域单元测试
 dotnet test tests/GhostGal.Core.Tests/GhostGal.Core.Tests.csproj -c Debug
 
-# 3. 跨进程 Win32 / WASAPI / WGC / 桌面穿透集成测试（请在空闲交互桌面执行）
+# 3. OCR 与翻译管线测试
+dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.csproj -c Debug
+
+# 4. 跨进程 Win32 / WASAPI / WGC / 桌面穿透与 M3 E2E 集成测试（请在空闲交互桌面执行）
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
+
+# 5. （如涉及打包发布）验证 win-x64 单文件发布
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.3.0
 ```
 
 ---

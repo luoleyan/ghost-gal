@@ -10,14 +10,16 @@
 
 **简体中文** · [English](./README.en.md)
 
+[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
-[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求)
-[![Private Working Set: 61.2 MB](https://img.shields.io/badge/Release%20PWS-61.2%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
-[![Steady CPU: 1.05%](https://img.shields.io/badge/Steady%20CPU-1.05%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
-[![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-0EA5E9.svg?style=flat-square)](#实测性能与诚实边界)
+[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求与构建)
+[![Single-File PWS: 57.9 MB](https://img.shields.io/badge/Release%20PWS-57.9%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
+[![Steady CPU: 0.60%](https://img.shields.io/badge/Steady%20CPU-0.60%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
+[![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-8B5CF6.svg?style=flat-square)](#实测性能与诚实边界)
 
 <p>
+  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0">下载 v0.3.0 单文件版</a> ·
   <a href="#30-秒快速上手">30 秒上手</a> ·
   <a href="#核心能力">核心能力</a> ·
   <a href="#系统架构与恢复管线">系统架构</a> ·
@@ -43,12 +45,12 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🪟 原生 Win32 玻璃宿主 + 系统主题自适应</h3>
-      无 <code>CS_OWNDC</code>、无 WPF <code>AllowsTransparency</code> 的原生 <code>WS_EX_LAYERED</code> 分层顶层容器，自动跟随 Windows 深浅主题与强调色，支持 Windows 11 原生圆角与 Mica 透光材质，DPI 缩放无缝清晰。
+      <h3>🪟 原生 Win32 玻璃宿主 + 品牌视觉与零开销动效</h3>
+      无 <code>CS_OWNDC</code>、无 WPF <code>AllowsTransparency</code> 的原生 <code>WS_EX_LAYERED</code> 分层宿主；配备「灵境幻窗」8 档超采样图标与 4 态动态托盘图标，自动同步 Windows 深浅主题、强调色与 Windows 11 Mica，采用纯事件驱动 GPU 缓存极光背景与微动效（静止 0% CPU，遵循系统减弱动态效果设置）。
     </td>
     <td width="50%" valign="top">
       <h3>⚡ WGC + D3D11 零回读投影与局部对话裁切</h3>
-      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release Layer 1 实测 Private Working Set <code>61.15 MB</code>、稳态多核 CPU <code>1.05%</code>。
+      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；框架依赖单文件实测 Private Working Set <code>57.87 MB</code>、稳态多核 CPU <code>0.60%</code>。
     </td>
   </tr>
   <tr>
@@ -87,10 +89,12 @@
 
 ## 30 秒快速上手
 
-1. **启动目标游戏**：将 Galgame 设为**窗口化**或**无边框全屏**（独占全屏会绕过 Windows DWM 合成）。
-2. **启动 GhostGal**：运行 `GhostGal.App`，在选窗器中搜索或双击目标游戏窗口（默认 `ZBottom 置底并隐身`，支持实时过滤与 UIPI 权限提示）。
-3. **锁定穿透或自由操作**：拖曳顶栏调整位置与尺寸；点击顶栏「穿透」或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> 折叠顶栏并进入鼠标穿透 + 30Hz 躲避态。
-4. **一键隐身 / 安全还原**：随时按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> 触发老板键隐身与目标独立静音；按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> 或右键托盘图标可一键应急全量还原。
+1. **下载预编译单文件（推荐）**：前往 [**Releases v0.3.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0) 直接下载：
+   - **免运行库自包含版**：`GhostGal-v0.3.0-win-x64-standalone.exe`（或 `.zip`）—— 下载后直接双击运行，无需安装 `.NET`。
+   - **极致低内存框架依赖版**：`GhostGal-v0.3.0-win-x64-framework-dependent.exe`（需已安装 `.NET 10 Desktop Runtime x64`，实测 PWS `57.87 MB`）。
+2. **启动目标游戏**：将 Galgame 设为**窗口化**或**无边框全屏**（独占全屏会绕过 Windows DWM 合成）。
+3. **附着并开始投影**：在选窗器中搜索或双击目标游戏窗口（默认 `ZBottom 置底并隐身`，支持实时过滤与 UIPI 权限提示）；按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> 切换局部对话条，或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> 切入办公文本伪装。
+4. **锁定穿透 / 闪看分支 / 一键隐身**：按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> 锁定鼠标穿透与 30Hz 躲避；文本伪装态遇分支按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> 闪看选分支；随时按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> 触发老板键隐身与独立静音，按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> 一键应急还原。
 
 ---
 
@@ -121,11 +125,17 @@
 
 ```mermaid
 flowchart LR
-    Game["Native Galgame Window"] -->|"WGC GPU Texture (0 Readback)"| WGC["WgcCaptureSession\n(CallbackPauseBarrier)"]
-    WGC -->|"ID3D11Texture2D"| D3D["D3D11ProjectionRenderer\n(DirectComposition / FlipDiscard)"]
+    Game["Native Galgame Window"] -->|"WGC GPU Texture"| WGC["WgcCaptureSession\n(CallbackPauseBarrier)"]
+    WGC -->|"Layer 1 (0 Readback)"| D3D["D3D11ProjectionRenderer\n(DirectComposition / FlipDiscard)"]
+    WGC -.->|"Layer 2 TextDisguise Only (8Hz ROI)"| Diff["RoiDiffSampler\n(200ms Debounce)"]
+    Diff --> OCR["WinRT OCR / Lazy ONNX PP-OCR"]
+    OCR --> Trans["TranslationCoordinator\n(7-Part Cache + DPAPI)"]
+    Trans --> Disguise["Child 3 WPF HwndSource\n(StealthTextView 3 Skins)"]
+
     D3D --> Stage["Child Win32 Stage HWND"]
     Chrome["Child WPF HwndSource\n(DPI-Scaled Fluent Chrome)"] --> Host["NativeOverlayWindowHost\n(WS_EX_LAYERED, No CS_OWNDC)"]
     Stage --> Host
+    Disguise --> Host
 
     Coord["AppLifecycleCoordinator"] -->|"Intent → Applied → Restored"| Journal[("active-session.json\nAtomic Journal")]
     Coord -->|"ZBottom / Taskbar / WASAPI"| Stower["TargetWindowStower"]
@@ -140,19 +150,21 @@ flowchart LR
 ```text
 ghost-gal/
 ├── GhostGal.sln                        # 正式生产解决方案（与 spikes/ 完全解耦）
+├── scripts/
+│   └── publish-release.ps1             # 一键打包 win-x64 自包含/框架依赖单文件与 SHA256SUMS.txt
 ├── src/
 │   ├── GhostGal.Core/                  # 纯领域逻辑（net10.0，零 Win32/WPF 依赖）
-│   ├── GhostGal.Platform.Win32/        # 零注入 CsWin32 / Shell COM / WASAPI 平台层
-│   ├── GhostGal.Capture/               # WGC 线程安全捕获、零回读 D3D11 渲染器与隔离的 TextDisguise ROI 采样器
+│   ├── GhostGal.Platform.Win32/        # 零注入 CsWin32 / Shell COM / WASAPI / DPAPI 平台层
+│   ├── GhostGal.Capture/               # WGC 线程安全捕获、内嵌 HLSL 零回读 D3D11 渲染器与隔离的 ROI 采样器
 │   ├── GhostGal.OcrAndTranslate/       # WinRT OCR、按需懒加载 ONNX PP-OCR、多服务商异步翻译管线
-│   └── GhostGal.App/                   # Win32 分层宿主、主题引擎、控制中心、3 套办公伪装皮肤与托盘
+│   └── GhostGal.App/                   # Win32 分层宿主、品牌图标/4态托盘、Fluent 极光动效、控制中心与 3 套伪装皮肤
 ├── tests/
 │   ├── GhostGal.Core.Tests/            # 纯逻辑与高并发屏障单元测试 (xUnit)
 │   ├── GhostGal.OcrAndTranslate.Tests/ # 真实 WinRT 中/日 OCR、ONNX SHA-256 校验与翻译 Provider 测试
 │   ├── GhostGal.TestDummy/             # 动画 / 横排 ADV 对话脚本 / 静音 WASAPI / 崩溃恢复测试替身
 │   └── GhostGal.Platform.Win32.Tests/  # 跨进程崩溃恢复、WASAPI、WGC、点击穿透与 M3 E2E 集成测试
 ├── docs/
-│   ├── assets/                         # 自适应明暗主题 SVG 视觉资源
+│   ├── assets/                         # 品牌图标 SVG 与自适应明暗主题 Hero 视觉资源
 │   └── superpowers/                    # 冻结设计规格、实施计划与实测报告
 └── spikes/                             # 已归档的 Phase 0 独立验证原型（只读）
 ```
@@ -163,39 +175,38 @@ ghost-gal/
 
 ## 实测性能与诚实边界
 
-| 指标 | Release 实测 (`GhostGal.App.exe`) | 规格预算 | 状态 |
+| 指标 | Release 实测 (`v0.3.0`) | 规格预算 | 状态 |
 |---|---|---|---|
-| **Layer 1 Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`) | **`61.15 MB`**（懒加载 ONNX 零常驻开销） | `45–75 MB` | 达标 |
-| **Layer 1 Managed GC Heap** | **`4.31 MB`** | — | 健康 |
-| **Layer 1 稳态多核 CPU%** | **`1.05%`** | `< 2%` | 达标 |
+| **Framework-Dependent 单文件 PWS / CPU** | **`57.87 MB`** / **`0.60%`**（共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
+| **标准 Release 目录构建 PWS / CPU** | **`66.34 MB`** / **`0.84%`**（懒加载 ONNX 零常驻开销） | `45–75 MB` / `< 2%` | 达标 |
+| **Standalone 自包含单文件 PWS / CPU** | `139.38 MB`（含私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
 | **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
 | **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `62/62` · OCR/Trans `9/9` · Win32/E2E `33/33` | `104/104` | 通过 |
+| **自动化构建与测试** | Debug & Release `0` 警告 · Core `69/69` · OCR/Trans `9/9` · Win32/E2E `33/33` | `111/111` | 通过 |
 
 > [!NOTE]
-> **诚实范围声明**：上述最新 M3 指标基于自建测试替身 `GhostGal.TestDummy` 与实机 Windows 11 WinRT OCR 实测（详见 [M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实云端 API 付费调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
+> **诚实范围声明**：上述 `v0.3.0` 指标基于自建测试替身 `GhostGal.TestDummy`、空白隔离目录单文件冒烟与实机 Windows 11 WinRT OCR 实测（详见 [M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实云端 API 付费调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
 
 ---
 
 ## 环境要求与构建
 
 - **系统**：Windows 10 Build `19041`（2004）及以上 / Windows 11 `x64`（WGC 去黄框 API 需 Build `20348+`；Mica 材质需 Windows 11 `22621+`，Win10 自动降级为半透明主题背景）。
-- **运行时 / SDK**：`.NET 10 LTS` Desktop Runtime 与支持 `net10.0-windows10.0.26100.0` 的 .NET SDK。
-- **显卡**：Direct3D 11 (`FeatureLevel 11.0+`)。
+- **最终用户运行**：下载 [Release v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0) 自包含单文件 `standalone.exe` **无需安装 `.NET`**；框架依赖版需 `.NET 10 LTS` Desktop Runtime (`x64`)。
+- **源码构建**：支持 `net10.0-windows10.0.26100.0` 的 .NET SDK；显卡需支持 Direct3D 11 (`FeatureLevel 11.0+`)。
 
 ```powershell
 # 构建 Debug / Release
 dotnet build GhostGal.sln -c Debug
 dotnet build GhostGal.sln -c Release
 
-# 运行纯领域单元测试
+# 运行全部 3 个自动化测试套件（Win32/E2E 请在空闲交互桌面执行）
 dotnet test tests/GhostGal.Core.Tests/GhostGal.Core.Tests.csproj -c Debug
-
-# 运行跨进程 Win32 / WASAPI / WGC / 点击穿透集成测试（请在空闲交互桌面执行）
+dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.csproj -c Debug
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
-# 启动应用
-dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
+# 本地一键打包 win-x64 自包含单文件、框架依赖单文件与 SHA256SUMS.txt
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.3.0
 ```
 
 ---
@@ -205,9 +216,10 @@ dotnet run --project src/GhostGal.App/GhostGal.App.csproj -c Release
 | 阶段 | 状态 | 核心范围 |
 |---|---|---|
 | **Phase 0 Spikes** | 已完成并归档 (`spikes/`) | WGC 收纳、Win32/WPF/D3D11 合成、跨进程崩溃恢复、WASAPI 与多 DPI 验证 |
-| **M1: Core Visual Projection MVP** | **已合入 `main`** | 目标发现与附着、三种收纳与崩溃恢复、WGC + D3D11 零回读投影、穿透/躲避/置顶/老板键/托盘、原生明暗主题与 Release 校准 |
-| **M2: Crop, Profiles & Ergonomics** | **已合入 `main`** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板 |
-| **M3: Text Disguise OCR & Translation** | **已完成 (`feat/m3-ocr-translate-disguise`)** | 隔离的 8Hz ROI 差分采样、横排中/日 WinRT & 懒加载 ONNX PP-OCR、DPAPI 加密密钥与 4 后端异步翻译（7 维上下文缓存）、终端/代码/极简文档三套伪装皮肤、Peek Visual 闪看与 150ms 自动切回 |
+| **M1: Core Visual Projection MVP** | **已合入 `main` (PR #1)** | 目标发现与附着、三种收纳与崩溃恢复、WGC + D3D11 零回读投影、穿透/躲避/置顶/老板键/托盘、原生明暗主题与 Release 校准 |
+| **M2: Crop, Profiles & Ergonomics** | **已合入 `main` (PR #2)** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板 |
+| **M3: Text Disguise OCR & Translation** | **已合入 `main` (PR #3)** | 隔离的 8Hz ROI 差分采样、横排中/日 WinRT & 懒加载 ONNX PP-OCR、DPAPI 加密密钥与 4 后端异步翻译（7 维上下文缓存）、终端/代码/极简文档三套伪装皮肤、Peek Visual 闪看与 150ms 自动切回 |
+| **v0.3.0 品牌视觉与单文件发布** | **已发布 ([Release v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | 「灵境幻窗」多分辨率应用图标与 4 态托盘图标、零常驻开销 Fluent 极光背景/微动效、内嵌 HLSL 单文件自包含与框架依赖发布包 |
 
 ---
 
@@ -224,7 +236,7 @@ Windows 用户界面特权隔离（UIPI）禁止标准权限进程向高权限�
 <summary><strong>为什么全屏游戏画面盖住了悬浮窗，或者切换后台后游戏停止出帧？</strong></summary>
 
 - **独占全屏**会绕过 Windows DWM 合成器，请将主游戏与 Galgame 均设为**窗口化**或**无边框全屏**。
-- 部分引擎在移出屏幕（`OffscreenAndHideTaskbar`）后会暂停渲染，因此 M1 默认采用 `ZBottomAndHideTaskbar`（原地置底并隐藏任务栏/Alt+Tab）。
+- 部分引擎在移出屏幕（`OffscreenAndHideTaskbar`）后会暂停渲染，因此默认采用 `ZBottomAndHideTaskbar`（原地置底并隐藏任务栏/Alt+Tab）。
 
 </details>
 

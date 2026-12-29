@@ -4,7 +4,8 @@
 
 | 版本 / 分支 | 安全修复支持 |
 |---|---|
-| `main`（M1 Core Visual Projection MVP） | 支持 |
+| `v0.3.x` / `main`（M1 + M2 + M3 与单文件发布） | 支持 |
+| `0.1.0-m1` | 历史里程碑（请升级至 `v0.3.0`） |
 | `spikes/`（Phase 0 历史原型归档） | 不维护（仅作参考） |
 
 ---
@@ -15,8 +16,11 @@
 
 1. **零注入与本地运行**：`GhostGal` 以普通用户权限在本地运行，不注入目标进程内存，不监听低级全局键盘钩子（`WH_KEYBOARD_LL`），不包含遥测或后台数据上报。
 2. **UIPI 权限隔离**：高权限（以管理员身份运行）的目标进程受 Windows UIPI 保护，`GhostGal` 会拒绝附着而非尝试绕过权限隔离。
-3. **恢复日志**：`active-session.json` 仅保存在当前用户本地 `%LOCALAPPDATA%\GhostGal\` 目录，用于崩溃后安全恢复目标窗口与音频状态，不包含凭据或敏感密钥。
-4. **防录屏非安全保证**：`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 是 Windows 提供的显示亲和性接口，不能替代企业防泄密或隐私保护方案；在部分驱动、硬件采集或录屏场景下窗口仍可能被采集。
+3. **恢复日志与加密密钥存储**：
+   - `active-session.json`、`profiles.json` 与 `settings.json` 仅保存在当前用户本地 `%LOCALAPPDATA%\GhostGal\` 目录，均不包含任何明文 API 密钥。
+   - 用户配置的 OpenAI / DeepL API Key 单独经原生 Windows DPAPI（`CryptProtectData`，`CurrentUser` 作用域）加密保存至 `%LOCALAPPDATA%\GhostGal\secrets.bin`，并在 HTTP 错误与诊断日志中自动脱敏。
+4. **最小化出站网络行为**：`GhostGal` 不含任何遥测或静默联网行为；仅当用户在控制中心主动配置云端翻译后端（OpenAI 兼容 / DeepL / Ollama）或主动点击 ONNX PP-OCR 模型镜像下载时发起明确请求。
+5. **防录屏非安全保证**：`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 是 Windows 提供的显示亲和性接口，不能替代企业防泄密或隐私保护方案；在部分驱动、硬件采集或录屏场景下窗口仍可能被采集。
 
 ---
 
