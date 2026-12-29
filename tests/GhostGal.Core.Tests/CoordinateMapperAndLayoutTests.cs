@@ -10,6 +10,8 @@ public sealed class CoordinateMapperAndLayoutTests
     [InlineData(0, double.PositiveInfinity, 0.5, 0.5)]
     [InlineData(0, 0, double.NegativeInfinity, 0.5)]
     [InlineData(0.6, 0, 0.5, 0.5)]
+    [InlineData(1.0, 0.0, 1e-7, 0.5)]
+    [InlineData(0.0, 1.0, 0.5, 1e-7)]
     public void NormalizedRect_RejectsNonFiniteOrOutOfBounds(double x, double y, double w, double h)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new NormalizedRect(x, y, w, h));

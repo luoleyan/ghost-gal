@@ -11,6 +11,14 @@ public enum HotkeyModifiers : uint
     NoRepeat = 0x4000,
 }
 
+public enum HotkeyPresetKind
+{
+    DefaultSafe = 0,
+    Numpad = 1,
+    FunctionKeys = 2,
+    Custom = 3,
+}
+
 public enum HotkeyAction
 {
     BossKey = 1,
