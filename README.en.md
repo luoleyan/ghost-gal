@@ -10,23 +10,24 @@
 
 [简体中文](./README.md) · **English**
 
-[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0)
+[![Release v0.4.0](https://img.shields.io/badge/Release-v0.4.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
-[![Single-File PWS: 57.9 MB](https://img.shields.io/badge/Release%20PWS-57.9%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
-[![Steady CPU: 0.60%](https://img.shields.io/badge/Steady%20CPU-0.60%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Single-File PWS: 58.7 MB](https://img.shields.io/badge/Release%20PWS-58.7%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Steady CPU: 0.42%](https://img.shields.io/badge/Steady%20CPU-0.42%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 [![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-8B5CF6.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 
 <p>
-  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0">Download v0.3.0</a> ·
+  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0">Download v0.4.0</a> ·
   <a href="#30-second-quick-start">Quick Start</a> ·
   <a href="#key-features">Features</a> ·
   <a href="#architecture--recovery-pipeline">Architecture</a> ·
   <a href="#default-global-hotkeys">Hotkeys</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#faq">FAQ</a> ·
-  <a href="#security--capability-boundaries">Boundaries</a>
+  <a href="#security--capability-boundaries">Boundaries</a> ·
+  <a href="./docs/AI_DEVELOPMENT.md">AI Dev Policy</a>
 </p>
 
 </div>
@@ -49,14 +50,14 @@
       Plain Win32 <code>WS_EX_LAYERED</code> host (strictly no <code>CS_OWNDC</code>, no WPF <code>AllowsTransparency</code>) with custom multi-DPI Prism Ghost Frame icons, 4-state system tray icons, Windows Dark/Light &amp; accent-synced Mica backdrop, and strictly event-driven GPU-cached aurora/spotlight motion (0% idle CPU, honors OS reduced-motion setting).
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 Zero-Readback Pipeline &amp; ROI Crop</h3>
-      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>ROI Crop Editor</strong> (<code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated framework-dependent single-file footprint: <code>57.87 MB</code> Private Working Set and <code>0.60%</code> steady multi-core CPU.
+      <h3>⚡ WGC + D3D11 Zero-Readback Pipeline &amp; Dual-ROI Crop</h3>
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>Dual-ROI Crop Editor</strong> (simultaneous cyan dialogue box + emerald speaker nameplate selection, <code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated <code>v0.4.0</code> framework-dependent single-file footprint: <code>58.69 MB</code> Private Working Set and <code>0.42%</code> steady multi-core CPU.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🕵️ 8Hz Diff OCR, Async Translation &amp; 3 Office Disguise Skins</h3>
-      Isolated <code>TextDisguise</code>-only 8Hz ROI diff + 200ms debounce, built-in Windows <strong>WinRT OCR</strong> (50-sample P95 <code>8 ms</code>) + lazy-loaded <strong>ONNX PP-OCR</strong> (auto-unloads after 60s idle), <code>OriginalOnly</code> / OpenAI-compatible / DeepL / Ollama async translation with DPAPI-encrypted keys &amp; 7-part context cache, and Terminal / IDE Comment / Minimal Reader skins.
+      <h3>🕵️ 8Hz Diff OCR, DeepLX Proxy &amp; 200-Entry Searchable Disguise</h3>
+      Isolated <code>TextDisguise</code>-only lock-free 8Hz ROI diff + 600ms advance fast-probe, built-in Windows <strong>WinRT OCR</strong> (resolved language tag badge, 50-sample P95 <code>8 ms</code>) + lazy-loaded <strong>ONNX PP-OCR</strong> (zero idle timers), <code>OriginalOnly</code> / OpenAI-compatible / DeepL / self-hosted <strong>DeepLX proxy</strong> / Ollama async translation with DPAPI forensic backup &amp; 7-part context cache, customizable disguise typography/fake titles across 3 office skins, and a virtualized 200-entry searchable/exportable <code>.txt</code> history drawer.
     </td>
     <td width="50%" valign="top">
       <h3>👀 Peek Visual Flash-and-Click &amp; Full Boss Key Abort</h3>
@@ -89,9 +90,9 @@
 
 ## 30-Second Quick Start
 
-1. **Download Prebuilt Single-File Release (Recommended)**: Grab [**v0.3.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0):
-   - **Standalone (Zero Prerequisites)**: `GhostGal-v0.3.0-win-x64-standalone.exe` (or `.zip`) — bundles `.NET 10`, double-click anywhere.
-   - **Framework-Dependent (Lowest RAM)**: `GhostGal-v0.3.0-win-x64-framework-dependent.exe` (requires `.NET 10 Desktop Runtime x64`; calibrated PWS `57.87 MB`).
+1. **Download Prebuilt Single-File Release (Recommended)**: Grab [**v0.4.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0):
+   - **Standalone (Zero Prerequisites)**: `GhostGal-v0.4.0-win-x64-standalone.exe` (or `.zip`) — bundles `.NET 10`, double-click anywhere (isolated empty-dir smoke PWS `126.90 MB` / CPU `0.81%`).
+   - **Framework-Dependent (Lowest RAM)**: `GhostGal-v0.4.0-win-x64-framework-dependent.exe` (requires `.NET 10 Desktop Runtime x64`; isolated empty-dir smoke PWS `58.69 MB` / CPU `0.42%`).
 2. **Launch your Galgame** in **Windowed** or **Borderless Windowed** mode (exclusive fullscreen bypasses Windows DWM composition).
 3. **Attach & Choose View**: Search or double-click your game in the picker (`ZBottomAndHideTaskbar` default, UIPI badges). Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> for Cropped Strip or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> for Text Disguise.
 4. **Lock, Peek & Boss Key**: Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> for click-through + 30Hz dodge; press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> during Text Disguise to flash full visuals for branching choices; press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> anytime to hide/mute or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> for emergency full restore.
@@ -148,24 +149,24 @@ flowchart LR
 
 ## Benchmarks & Honesty Boundaries
 
-| Metric | Measured Release (`v0.3.0`) | Spec Budget | Status |
+| Metric | Measured Release (`v0.4.0`) | Spec Budget | Status |
 |---|---|---|---|
-| **Framework-Dependent Single-File PWS / CPU** | **`57.87 MB`** / **`0.60%`** (shared `.NET 10`) | `45–75 MB` / `< 2%` | Within Budget |
-| **Standard Release Folder Build PWS / CPU** | **`66.34 MB`** / **`0.84%`** (0 MB lazy ONNX overhead) | `45–75 MB` / `< 2%` | Within Budget |
-| **Standalone Self-Contained Single-File PWS / CPU** | `139.38 MB` (privately mapped `.NET 10`) / **`0.81%`** | Zero Prerequisites | Pass |
+| **Framework-Dependent Single-File PWS / CPU (`v0.4.0`)** | **`58.69 MB`** / **`0.42%`** (empty dir, shared `.NET 10`) | `45–75 MB` / `< 2%` | Within Budget |
+| **Standard Release Folder Build PWS / CPU (`v0.4.0`)** | **`62.52 MB`** / **`0.52%`** (pure WPF idle `0.049%`, 0 MB lazy ONNX) | `45–75 MB` / `< 2%` | Within Budget |
+| **Standalone Self-Contained Single-File PWS / CPU (`v0.4.0`)** | `126.90 MB` (empty dir, privately mapped `.NET 10`) / **`0.81%`** | Zero Prerequisites | Pass |
 | **WinRT OCR Latency (50 Samples)** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | Well Within Budget |
 | **Layer 1 GPU Readbacks / 2.5s Static Hold Extra OCR** | `0` readbacks / `0` extra triggers | `0` / `0` | Pass |
-| **Automated Build & Tests** | Debug & Release `0` warnings · Core `69/69` · OCR/Trans `9/9` · Win32/E2E `33/33` | `111/111` | Pass |
+| **Automated Build, Publish & Tests (`v0.4.0`)** | Debug/Release/Single-File Publish **`0`** warnings · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `44/44` | **`136/136`** | Pass |
 
 > [!NOTE]
-> **Scope Honesty**: The `v0.3.0` figures above were measured against self-owned `GhostGal.TestDummy`, isolated empty-directory single-file smoke runs, and live Windows 11 WinRT OCR (see [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Stylized commercial Galgame raw OCR accuracy, downloaded external ONNX model inference memory curves, live paid cloud translation API calls, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
+> **Scope Honesty**: The `v0.4.0` figures above were measured against self-owned `GhostGal.TestDummy`, isolated empty-directory single-file smoke runs, and live Windows 11 WinRT OCR (see [docs/superpowers/m4/m4-verification-report.md](./docs/superpowers/m4/m4-verification-report.md), [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Stylized commercial Galgame raw OCR accuracy, downloaded external ONNX model inference memory curves, live paid cloud/DeepLX translation API calls, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
 
 ---
 
 ## Prerequisites & Build
 
 - **OS**: Windows 10 Build `19041` (2004)+ / Windows 11 `x64` (WGC borderless API requires Build `20348+`; Mica backdrop requires Windows 11 `22621+` with graceful Win10 fallback).
-- **End Users**: The [v0.3.0 standalone single-file `.exe`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0) requires **no `.NET` installation**; the framework-dependent single-file `.exe` requires `.NET 10 LTS` Desktop Runtime (`x64`).
+- **End Users**: The [v0.4.0 standalone single-file `.exe`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0) requires **no `.NET` installation**; the framework-dependent single-file `.exe` requires `.NET 10 LTS` Desktop Runtime (`x64`).
 - **Source Build**: .NET SDK supporting `net10.0-windows10.0.26100.0`; Direct3D 11 (`FeatureLevel 11.0+`) GPU.
 
 ```powershell
@@ -176,7 +177,7 @@ dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
 # Package reproducible win-x64 standalone & framework-dependent single-file EXEs + SHA256SUMS.txt
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.3.0
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.4.0
 ```
 
 ---
@@ -190,6 +191,7 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 | **M2: Crop, Profiles & Ergonomics** | **Merged to `main` (PR #2)** | Zero-readback ROI crop editor, `FullVisual`/`CroppedStrip` per-mode geometry, GPU desaturation filter, Fluent Control Center, 3 hotkey presets + recorder & conflict highlighting, corner teleport / multi-monitor / edge snap, per-game profiles & 4 engine presets |
 | **M3: Text Disguise OCR & Translation** | **Merged to `main` (PR #3)** | Isolated 8Hz ROI diff sampler, horizontal CJK WinRT & lazy ONNX PP-OCR, DPAPI-encrypted async translation (4 backends + 7-part context cache), Terminal/IDE/Minimal office disguise skins, Peek Visual flash-and-click with 150ms auto-return |
 | **v0.3.0 Brand Identity & Single-File Release** | **Released ([v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | Custom multi-DPI Prism Ghost Frame icons, 4-state tray icons, zero-idle GPU-cached Fluent aurora & micro-motion, embedded-HLSL standalone & framework-dependent single-file packages |
+| **M4 (`v0.4.0`): Disguise Ergonomics & Hardening** | **Released ([v0.4.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0), PR #5)** | Simultaneous Dual-ROI speaker + dialogue editor, virtualized 200-entry searchable/exportable `.txt` history drawer, custom disguise font size/line height/fake header & footer, DeepLX & custom reverse proxy support, DPAPI corrupt-file forensic backup, WinRT language tag badge, DXGI 4-bpp guard, 600ms advance fast-probe, full Fluent UI walkthrough polish, and 0-warning single-file publish |
 
 ---
 
@@ -216,7 +218,7 @@ Every mutation is journaled write-ahead to `%LOCALAPPDATA%\GhostGal\active-sessi
 > [!WARNING]
 > - **`WDA_EXCLUDEFROMCAPTURE`** is a best-effort Windows display affinity API and does not guarantee invisibility against every driver, capture card, or screen-sharing tool; under `KeepInPlace`, Boss Key does not hide the original game window.
 > - **Zero-Injection is an engineering boundary, not an anti-cheat guarantee.** Do not target kernel anti-cheat protected processes.
-> - See [SECURITY.md](./SECURITY.md) for disclosure policy and [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution red lines.
+> - See [SECURITY.md](./SECURITY.md) for disclosure policy, [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution red lines, and [docs/AI_DEVELOPMENT.md](./docs/AI_DEVELOPMENT.md) for our AI-assisted development policy and vendor-risk advisory (including verified ecosystem/policy/privacy warnings regarding Anthropic / Claude lock-in).
 
 ---
 

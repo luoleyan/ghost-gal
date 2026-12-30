@@ -10,23 +10,24 @@
 
 **简体中文** · [English](./README.en.md)
 
-[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0)
+[![Release v0.4.0](https://img.shields.io/badge/Release-v0.4.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求与构建)
-[![Single-File PWS: 57.9 MB](https://img.shields.io/badge/Release%20PWS-57.9%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
-[![Steady CPU: 0.60%](https://img.shields.io/badge/Steady%20CPU-0.60%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
+[![Single-File PWS: 58.7 MB](https://img.shields.io/badge/Release%20PWS-58.7%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
+[![Steady CPU: 0.42%](https://img.shields.io/badge/Steady%20CPU-0.42%25-10B981.svg?style=flat-square)](#实测性能与诚实边界)
 [![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-8B5CF6.svg?style=flat-square)](#实测性能与诚实边界)
 
 <p>
-  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0">下载 v0.3.0 单文件版</a> ·
+  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0">下载 v0.4.0 单文件版</a> ·
   <a href="#30-秒快速上手">30 秒上手</a> ·
   <a href="#核心能力">核心能力</a> ·
   <a href="#系统架构与恢复管线">系统架构</a> ·
   <a href="#默认全局热键">快捷键</a> ·
   <a href="#路线图">路线图</a> ·
   <a href="#常见问题-faq">FAQ</a> ·
-  <a href="#安全与能力边界">安全边界</a>
+  <a href="#安全与能力边界">安全边界</a> ·
+  <a href="./docs/AI_DEVELOPMENT.md">AI 开发警示</a>
 </p>
 
 </div>
@@ -50,7 +51,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>⚡ WGC + D3D11 零回读投影与双 ROI 框选</h3>
-      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>双 ROI 裁切编辑器</strong>（同屏同时框选青色对话区 + 翠绿角色名框、<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release 实测 Private Working Set <code>62.46 MB</code>、稳态多核 CPU <code>0.64%</code>。
+      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>双 ROI 裁切编辑器</strong>（同屏同时框选青色对话区 + 翠绿角色名框、<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；<code>v0.4.0</code> 框架依赖单文件实测 Private Working Set <code>58.69 MB</code>、稳态多核 CPU <code>0.42%</code>。
     </td>
   </tr>
   <tr>
@@ -89,9 +90,9 @@
 
 ## 30 秒快速上手
 
-1. **下载预编译单文件（推荐）**：前往 [**Releases v0.3.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0) 直接下载：
-   - **免运行库自包含版**：`GhostGal-v0.3.0-win-x64-standalone.exe`（或 `.zip`）—— 下载后直接双击运行，无需安装 `.NET`。
-   - **极致低内存框架依赖版**：`GhostGal-v0.3.0-win-x64-framework-dependent.exe`（需已安装 `.NET 10 Desktop Runtime x64`，实测 PWS `57.87 MB`）。
+1. **下载预编译单文件（推荐）**：前往 [**Releases v0.4.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0) 直接下载：
+   - **免运行库自包含版**：`GhostGal-v0.4.0-win-x64-standalone.exe`（或 `.zip`）—— 下载后直接双击运行，无需安装 `.NET`（空白目录实测 PWS `126.90 MB` / CPU `0.81%`）。
+   - **极致低内存框架依赖版**：`GhostGal-v0.4.0-win-x64-framework-dependent.exe`（需已安装 `.NET 10 Desktop Runtime x64`，空白目录实测 PWS `58.69 MB` / CPU `0.42%`）。
 2. **启动目标游戏**：将 Galgame 设为**窗口化**或**无边框全屏**（独占全屏会绕过 Windows DWM 合成）。
 3. **附着并开始投影**：在选窗器中搜索或双击目标游戏窗口（默认 `ZBottom 置底并隐身`，支持实时过滤与 UIPI 权限提示）；按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> 切换局部对话条，或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> 切入办公文本伪装。
 4. **锁定穿透 / 闪看分支 / 一键隐身**：按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> 锁定鼠标穿透与 30Hz 躲避；文本伪装态遇分支按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> 闪看选分支；随时按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> 触发老板键隐身与独立静音，按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> 一键应急还原。
@@ -164,6 +165,7 @@ ghost-gal/
 │   ├── GhostGal.TestDummy/             # 动画 / 横排 ADV 对话脚本 / 静音 WASAPI / 崩溃恢复测试替身
 │   └── GhostGal.Platform.Win32.Tests/  # 跨进程崩溃恢复、WASAPI、WGC、点击穿透与 M3 E2E 集成测试
 ├── docs/
+│   ├── AI_DEVELOPMENT.md               # AI 辅助开发规范、供应商风险警示与 Anthropic（A÷）锐评
 │   ├── assets/                         # 品牌图标 SVG 与自适应明暗主题 Hero 视觉资源
 │   └── superpowers/                    # 冻结设计规格、实施计划与实测报告
 └── spikes/                             # 已归档的 Phase 0 独立验证原型（只读）
@@ -175,14 +177,14 @@ ghost-gal/
 
 ## 实测性能与诚实边界
 
-| 指标 | Release 实测 (`v0.3.0` / `M4 v0.4.0`) | 规格预算 | 状态 |
+| 指标 | Release 实测 (`v0.4.0`) | 规格预算 | 状态 |
 |---|---|---|---|
-| **Framework-Dependent 单文件 PWS / CPU (`v0.3.0`)** | **`57.87 MB`** / **`0.60%`**（共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
-| **M4 (`v0.4.0`) Release 标定 PWS / CPU** | **`62.52 MB`** / **`0.52%`**（纯 WPF 空载 `0.049%`，懒加载 ONNX 零常驻） | `45–75 MB` / `< 2%` | 达标 |
-| **Standalone 自包含单文件 PWS / CPU (`v0.3.0`)** | `139.38 MB`（含私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
+| **Framework-Dependent 单文件 PWS / CPU (`v0.4.0`)** | **`58.69 MB`** / **`0.42%`**（空白目录，共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
+| **标准 Release 目录版 PWS / CPU (`v0.4.0`)** | **`62.52 MB`** / **`0.52%`**（纯 WPF 空载 `0.049%`，懒加载 ONNX 零常驻） | `45–75 MB` / `< 2%` | 达标 |
+| **Standalone 自包含单文件 PWS / CPU (`v0.4.0`)** | `126.90 MB`（空白目录，私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
 | **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
 | **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
-| **自动化构建、发布与测试 (`M4 v0.4.0`)** | Debug/Release/单文件发布均为 **`0` 警告** · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `44/44` | **`136/136`** | 通过 |
+| **自动化构建、发布与测试 (`v0.4.0`)** | Debug/Release/单文件发布均为 **`0` 警告** · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `44/44` | **`136/136`** | 通过 |
 
 > [!NOTE]
 > **诚实范围声明**：上述指标基于自建测试替身 `GhostGal.TestDummy`、隔离单文件发布校验与实机 Windows 11 WinRT OCR 实测（详见 [M4 验证报告](./docs/superpowers/m4/m4-verification-report.md)、[M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实公网/本地 DeepLX API 调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
@@ -192,7 +194,7 @@ ghost-gal/
 ## 环境要求与构建
 
 - **系统**：Windows 10 Build `19041`（2004）及以上 / Windows 11 `x64`（WGC 去黄框 API 需 Build `20348+`；Mica 材质需 Windows 11 `22621+`，Win10 自动降级为半透明主题背景）。
-- **最终用户运行**：下载 [Release v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0) 自包含单文件 `standalone.exe` **无需安装 `.NET`**；框架依赖版需 `.NET 10 LTS` Desktop Runtime (`x64`)。
+- **最终用户运行**：下载 [Release v0.4.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0) 自包含单文件 `standalone.exe` **无需安装 `.NET`**；框架依赖版需 `.NET 10 LTS` Desktop Runtime (`x64`)。
 - **源码构建**：支持 `net10.0-windows10.0.26100.0` 的 .NET SDK；显卡需支持 Direct3D 11 (`FeatureLevel 11.0+`)。
 
 ```powershell
@@ -206,7 +208,7 @@ dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
 # 本地一键打包 win-x64 自包含单文件、框架依赖单文件与 SHA256SUMS.txt
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.3.0
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.4.0
 ```
 
 ---
@@ -220,7 +222,7 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 | **M2: Crop, Profiles & Ergonomics** | **已合入 `main` (PR #2)** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板 |
 | **M3: Text Disguise OCR & Translation** | **已合入 `main` (PR #3)** | 隔离的 8Hz ROI 差分采样、横排中/日 WinRT & 懒加载 ONNX PP-OCR、DPAPI 加密密钥与 4 后端异步翻译（7 维上下文缓存）、终端/代码/极简文档三套伪装皮肤、Peek Visual 闪看与 150ms 自动切回 |
 | **v0.3.0 品牌视觉与单文件发布** | **已发布 ([Release v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | 「灵境幻窗」多分辨率应用图标与 4 态托盘图标、零常驻开销 Fluent 极光背景/微动效、内嵌 HLSL 单文件自包含与框架依赖发布包 |
-| **M4 (`v0.4.0`): 伪装体验深化与加固** | **开发验收完成（待合入）** | 同屏角色名+对话区双 ROI 框选、200 条可搜索可导出 `.txt` 历史抽屉、伪装字号/行距与自定义假标题/状态栏、DeepLX 自定义反代、DPAPI 损坏取证备份、WinRT 语言标签、DXGI 4-bpp 守卫、600ms 翻页快探窗与 0 警告单文件发布 |
+| **M4 (`v0.4.0`): 伪装体验深化与加固** | **已发布 ([Release v0.4.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0), PR #5)** | 同屏角色名+对话区双 ROI 框选、200 条可搜索可导出 `.txt` 历史抽屉、伪装字号/行距与自定义假标题/状态栏、DeepLX 自定义反代、DPAPI 损坏取证备份、WinRT 语言标签、DXGI 4-bpp 守卫、600ms 翻页快探窗、全套 Fluent 控件走查优化与 0 警告单文件发布 |
 
 ---
 
@@ -255,7 +257,7 @@ Windows 用户界面特权隔离（UIPI）禁止标准权限进程向高权限�
 > [!WARNING]
 > - **防录屏（`WDA_EXCLUDEFROMCAPTURE`）** 是尽力而为的系统显示亲和性选项，不构成对所有驱动、硬件采集卡或第三方会议/录屏工具的绝对隐身保证；`KeepInPlace` 策略下老板键不会隐藏原游戏窗口。
 > - **零注入 ≠ 反作弊免检承诺**：零注入旨在遵循最小权限原则并降低误报风险，请勿对受内核反作弊保护的进程使用本工具。
-> - 更多安全声明与漏洞上报流程见 [SECURITY.md](./SECURITY.md)，贡献规范见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+> - 更多安全声明与漏洞上报流程见 [SECURITY.md](./SECURITY.md)，贡献规范见 [CONTRIBUTING.md](./CONTRIBUTING.md)，AI 辅助开发规范与闭源模型供应商风险警示（含对 Anthropic「A÷」生态/政策/隐私/风控问题的核验锐评）见 [docs/AI_DEVELOPMENT.md](./docs/AI_DEVELOPMENT.md)。
 
 ---
 

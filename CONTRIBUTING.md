@@ -56,15 +56,25 @@ dotnet test tests/GhostGal.Core.Tests/GhostGal.Core.Tests.csproj -c Debug
 # 3. OCR 与翻译管线测试
 dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.csproj -c Debug
 
-# 4. 跨进程 Win32 / WASAPI / WGC / 桌面穿透与 M3 E2E 集成测试（请在空闲交互桌面执行）
+# 4. 跨进程 Win32 / WASAPI / WGC / 桌面穿透与 M3/M4 E2E 集成测试（请在空闲交互桌面执行）
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
-# 5. （如涉及打包发布）验证 win-x64 单文件发布
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.3.0
+# 5. （如涉及打包发布）验证 win-x64 单文件发布（须保证 0 警告、0 错误）
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.4.0
 ```
 
 ---
 
-## 3. 协议声明
+## 3. AI 辅助开发规范与闭源供应商风险警示
+
+本项目允许在人类工程师主导与全量测试兜底前提下使用 AI 编程工具，但严守**模型中立、防生态锁定、禁传敏感上下文**三项原则：
+
+- **禁止厂商锁定**：不得在仓库中固化依赖单一闭源模型厂商的专有 SDK、构建脚本、Hook 或消费级订阅 OAuth 桥接；翻译层坚持标准 OpenAI 兼容协议 + DeepL / DeepLX + 本地 Ollama。
+- **严防 Anthropic（「A÷」）系模型与工具链风险**：鉴于 Anthropic 在 2025–2026 年间连续出现全球股权穿透封禁、突袭断供 Windsurf、2026-04-04 全面封杀第三方工具订阅 OAuth、Pro/Max 临时周限额争议、消费级对话默认 Opt-out 训练并留存 5 年以及自动化黑盒误封等高危事件，**强烈警示贡献者切勿将主力开发环境或项目工作流绑定至 Anthropic / Claude 生态，更严禁向消费级 Claude 会话粘贴任何项目密钥、私有路径或未公开敏感代码**。
+- 完整事实核验锐评、风险避坑清单与公开参考信源见 [**docs/AI_DEVELOPMENT.md**](./docs/AI_DEVELOPMENT.md)。
+
+---
+
+## 4. 协议声明
 
 本项目采用 **GNU General Public License v3.0 (GPL-3.0)**。你向本项目提交的 Pull Request 与代码贡献将同样以 GPL-3.0 协议发布，详见 [LICENSE](LICENSE)。

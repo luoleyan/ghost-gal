@@ -1,7 +1,7 @@
 # GhostGal M4 (`v0.4.0`) 验证与实测报告
 
 - **日期**：2026-12-30
-- **分支**：`feat/m4-disguise-ergonomics-hardening`
+- **分支 / 基线**：`feat/m4-disguise-ergonomics-hardening` → 已合入 `main` (`56f2f58`, PR #5) 并发布 [GitHub Release `v0.4.0`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0)
 - **对应计划**：`docs/superpowers/plans/2026-12-30-m4-disguise-ergonomics-hardening.md`
 - **目标版本**：`0.4.0`（`.NET 10 LTS` / `net10.0-windows10.0.26100.0` / `SupportedOSPlatformVersion=10.0.19041.0`）
 
@@ -65,6 +65,19 @@
 5. **文本伪装窄条与滚底体验优化 (`StealthTextView`)**：`TxtEmptyHint` 补齐 `TextWrapping="Wrap"`，底部状态栏改为 `Grid` 左优先布局并为 `TxtStatusRight` 增加 `MaxWidth="210"` 与省略号裁剪；切皮肤/改字号/清空搜索采用 `DispatcherPriority.Loaded` 延迟滚底，根治 `MinimalReader` 末行半裁切；导出报错经 `PathSanitizer` 脱敏。
 6. **交互一致性打磨 (`ControlCenterWindow`、`AppLifecycleCoordinator`、`DeepLProvider`)**：保存假标题前主动 `FlushPendingSliderSave()` 消除 250ms 字号回弹；`ExitPeekToTextDisguise()` 自动同步 Peek 期间修改的伪装排版；`OnClearRoiClick` 联动清除双 ROI；`DeepLProvider.IsCustomEndpoint` 拦截非 HTTP(S) 畸形地址提示。
 7. **Layer 2 无锁 8Hz 快路径优化 (`RoiDiffSampler`)**：新增无锁 `ShouldSampleAt(nowMs)` 前置判断，在 `TextDisguise` 下跳过 ~87% 非采样帧的 D3D11 设备锁与闭包分配，静置 OCR 误触发为 `0`。
+
+---
+
+## 3.6 `v0.4.0` 单文件发布包空白目录实测与 Release 产物核验
+
+使用 `scripts/publish-release.ps1 -Version 0.4.0` 基于 `main` (`56f2f58`) 构建，全过程 **0 警告、0 错误**；两份单文件 `.exe` 均复制至全新空白目录独立附着 `GhostGal.TestDummy` 实测通过（0 Present 错误、解绑后恢复日志自动清理）：
+
+| 发布产物 | 体积 | SHA-256 | 空白目录实测 PWS / 稳态 CPU / 错误 |
+|---|---|---|---|
+| `GhostGal-v0.4.0-win-x64-standalone.exe` | `84.33 MB` (`88,421,532 B`) | `f81772af5c2ecefc84469b8f4dcc100cbd36cc583f69a1468783d0da29e6389c` | `126.90 MB` / **`0.81%`** / `0` |
+| `GhostGal-v0.4.0-win-x64-standalone.zip` | `78.51 MB` (`82,327,328 B`) | `ba962395671d39bc03fb97ac6d892aef5e31bb9e8638fb6fc0f37edc7ee108ca` | 包含自包含单文件与校验说明 |
+| `GhostGal-v0.4.0-win-x64-framework-dependent.exe` | `41.41 MB` (`43,418,890 B`) | `97b87e9ac36c7469a55e5f4d00288fe00bb6eb564d7b0ece98b57b2598d1a862` | **`58.69 MB`** / **`0.42%`** / `0` |
+| `SHA256SUMS.txt` | `327 B` | — | 已随 Release `v0.4.0` 上架 |
 
 ---
 
