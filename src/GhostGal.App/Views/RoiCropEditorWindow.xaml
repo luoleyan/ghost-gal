@@ -1,7 +1,7 @@
 <Window x:Class="GhostGal.App.Views.RoiCropEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="GhostGal ROI Crop Editor"
+        Title="GhostGal Dual-ROI Crop Editor"
         WindowStyle="None"
         AllowsTransparency="True"
         Topmost="True"
@@ -18,7 +18,7 @@
     </ResourceDictionary>
   </Window.Resources>
   <Grid x:Name="RootGrid">
-    <!-- Live translucent scrim with clear cutout around dragged ROI (zero GPU readbacks) -->
+    <!-- Live translucent scrim with simultaneous dual cutouts (zero GPU readbacks) -->
     <Path x:Name="ScrimPath"
           Fill="#88090E1A"
           IsHitTestVisible="False" />
@@ -29,14 +29,15 @@
             MouseLeftButtonDown="OnCanvasMouseDown"
             MouseMove="OnCanvasMouseMove"
             MouseLeftButtonUp="OnCanvasMouseUp">
-      <Border x:Name="SelectionBorder"
+      <!-- Dialogue ROI (Primary Cyan/Accent) -->
+      <Border x:Name="DialogueBorder"
               BorderBrush="{DynamicResource AccentBrush}"
               BorderThickness="2"
               CornerRadius="2"
-              Background="#1438BDF8"
+              Background="#1638BDF8"
               Visibility="Collapsed"
               IsHitTestVisible="False" />
-      <Border x:Name="DimensionBadge"
+      <Border x:Name="DialogueBadge"
               Background="#E60F172A"
               BorderBrush="{DynamicResource AccentBorderBrush}"
               BorderThickness="1"
@@ -44,14 +45,36 @@
               Padding="7,2"
               Visibility="Collapsed"
               IsHitTestVisible="False">
-        <TextBlock x:Name="DimensionBadgeText"
+        <TextBlock x:Name="DialogueBadgeText"
                    Foreground="#FFF8FAFC"
+                   FontSize="11"
+                   FontFamily="Consolas" />
+      </Border>
+
+      <!-- Speaker ROI (Secondary Emerald) -->
+      <Border x:Name="SpeakerBorder"
+              BorderBrush="#FF10B981"
+              BorderThickness="2"
+              CornerRadius="2"
+              Background="#1A10B981"
+              Visibility="Collapsed"
+              IsHitTestVisible="False" />
+      <Border x:Name="SpeakerBadge"
+              Background="#E6064E3B"
+              BorderBrush="#FF34D399"
+              BorderThickness="1"
+              CornerRadius="5"
+              Padding="7,2"
+              Visibility="Collapsed"
+              IsHitTestVisible="False">
+        <TextBlock x:Name="SpeakerBadgeText"
+                   Foreground="#FFECFDF5"
                    FontSize="11"
                    FontFamily="Consolas" />
       </Border>
     </Canvas>
 
-    <!-- Floating compact toolbar docked at top-center (keeps clear of bottom dialogue box) -->
+    <!-- Floating compact dual-ROI toolbar docked at top-center -->
     <Border VerticalAlignment="Top"
             HorizontalAlignment="Center"
             Margin="8,8,8,0"
@@ -63,40 +86,69 @@
             Cursor="Arrow">
       <StackPanel>
         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="框选对话框区域"
-                     Foreground="#FFF8FAFC"
-                     FontSize="12"
-                     FontWeight="SemiBold"
-                     VerticalAlignment="Center"
-                     Margin="0,0,8,0" />
-          <Button Content="底框 25%"
-                  Style="{StaticResource GhostChromeButtonStyle}"
-                  Click="OnPresetBottom25Click" />
-          <Button Content="底框 30%"
-                  Style="{StaticResource GhostChromeButtonStyle}"
-                  Click="OnPresetBottom30Click" />
-          <Button Content="居中 80%×25%"
-                  Style="{StaticResource GhostChromeButtonStyle}"
-                  Click="OnPresetCenter80Click" />
+          <!-- Mode toggle pills -->
+          <RadioButton x:Name="RadTargetDialogue"
+                       Content="① 对话区"
+                       GroupName="RoiTargetGroup"
+                       IsChecked="True"
+                       Style="{StaticResource GhostStrategyCardStyle}"
+                       Padding="8,4"
+                       Margin="0,0,4,0"
+                       ToolTip="拖拽框选主对话文本区（快捷键 1）"
+                       Checked="OnTargetModeChanged" />
+          <RadioButton x:Name="RadTargetSpeaker"
+                       Content="② 角色名"
+                       GroupName="RoiTargetGroup"
+                       Style="{StaticResource GhostStrategyCardStyle}"
+                       Padding="8,4"
+                       Margin="0,0,6,0"
+                       ToolTip="拖拽框选角色名框（快捷键 2，可选）"
+                       Checked="OnTargetModeChanged" />
+
+          <Rectangle Width="1" Height="16" Fill="#5594A3B8" Margin="2,0,6,0" VerticalAlignment="Center" />
+
+          <!-- Dialogue quick presets -->
+          <StackPanel x:Name="DialoguePresetPanel" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Content="底框 25%"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnPresetBottom25Click" />
+            <Button Content="底框 30%"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnPresetBottom30Click" />
+            <Button Content="居中 80%×25%"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnPresetCenter80Click" />
+          </StackPanel>
+
+          <!-- Speaker quick presets -->
+          <StackPanel x:Name="SpeakerPresetPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+            <Button Content="左上角色框"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnPresetSpeakerTopLeftClick" />
+            <Button Content="居中角色框"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnPresetSpeakerCenterClick" />
+            <Button x:Name="ClearSpeakerButton"
+                    Content="清除角色名"
+                    Style="{StaticResource GhostChromeButtonStyle}"
+                    Click="OnClearSpeakerClick" />
+          </StackPanel>
+
           <Rectangle Width="1" Height="16" Fill="#5594A3B8" Margin="6,0" VerticalAlignment="Center" />
-          <Button x:Name="ConfirmDialogueButton"
-                  Content="确认对话区 ROI"
+
+          <Button x:Name="ConfirmButton"
+                  Content="应用并保存 (Enter)"
                   Style="{StaticResource GhostPrimaryButtonStyle}"
                   Padding="10,4"
                   FontSize="11.5"
                   Margin="2,0"
                   IsEnabled="False"
-                  Click="OnConfirmDialogueClick" />
-          <Button x:Name="ConfirmSpeakerButton"
-                  Content="设为角色名 ROI"
-                  Style="{StaticResource GhostChromeButtonStyle}"
-                  Margin="3,0"
-                  IsEnabled="False"
-                  Click="OnConfirmSpeakerClick" />
+                  Click="OnConfirmClick" />
           <Button Content="取消 (Esc)"
                   Style="{StaticResource GhostChromeDangerButtonStyle}"
                   Click="OnCancelClick" />
         </WrapPanel>
+
         <Border x:Name="HintBanner"
                 Visibility="Collapsed"
                 Margin="0,6,0,0"

@@ -168,6 +168,16 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _warnings.Set("profile", profileWarn);
         }
 
+        if (_secretStore is DpapiSecretStore dpapiStore)
+        {
+            string? secretWarn = dpapiStore.ValidateStoreHealth();
+            if (!string.IsNullOrWhiteSpace(secretWarn))
+            {
+                Log.Add("Warn", secretWarn);
+                _warnings.Set("secrets", secretWarn);
+            }
+        }
+
         _translationFactory = new TranslationProviderFactory(_secretStore);
         _hasTranslationOverride = translationBackendOverride is not null;
         var initialBackend = translationBackendOverride ?? _translationFactory.Create(_currentSettings.EffectiveTranslationConfig);
@@ -726,12 +736,49 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public void ApplySpeakerRoi(NormalizedRect? roi)
     {
         if (_activeProfile is null) return;
-        _activeProfile = (_activeProfile with { SpeakerRoi = roi }).Normalize();
-        TryPersistActiveProfile();
-        if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _activeProfile.DialogueRoi.HasValue)
+        ApplyDualRoi(_activeProfile.DialogueRoi, roi, switchToCroppedStrip: false);
+    }
+
+    public void ApplyDualRoi(NormalizedRect? dialogueRoi, NormalizedRect? speakerRoi, bool switchToCroppedStrip = true)
+    {
+        if (_activeProfile is null) return;
+        _activeProfile = (_activeProfile with
         {
-            _roiSampler.UpdateRoi(_activeProfile.DialogueRoi.Value, roi);
+            DialogueRoi = dialogueRoi,
+            SpeakerRoi = speakerRoi,
+        }).Normalize();
+        TryPersistActiveProfile();
+
+        if (!dialogueRoi.HasValue)
+        {
+            _pendingModeAfterRoiCrop = null;
+            if (SessionState.CurrentViewMode is OverlayViewMode.CroppedStrip or OverlayViewMode.TextDisguise)
+            {
+                TrySwitchViewMode(OverlayViewMode.FullVisual);
+            }
+            else
+            {
+                _host?.Renderer.SetCropRect(null);
+            }
         }
+        else if (_pendingModeAfterRoiCrop is { } pendingMode)
+        {
+            _pendingModeAfterRoiCrop = null;
+            TrySwitchViewMode(pendingMode);
+        }
+        else if (switchToCroppedStrip && SessionState.CurrentViewMode == OverlayViewMode.FullVisual)
+        {
+            TrySwitchViewMode(OverlayViewMode.CroppedStrip);
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
+        {
+            _host?.Renderer.SetCropRect(dialogueRoi);
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _roiSampler.IsActive)
+        {
+            _roiSampler.UpdateRoi(dialogueRoi.Value, speakerRoi);
+        }
+
         ProfileChanged?.Invoke(_activeProfile);
     }
 
@@ -978,6 +1025,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 translateMs: 0,
                 errorNote: null);
 
+            string engineBadge = string.IsNullOrWhiteSpace(dlgRes.ResolvedLanguageTag)
+                ? dlgRes.EngineName
+                : $"{dlgRes.EngineName} [{dlgRes.ResolvedLanguageTag}]";
+
             _ = _dispatcher.BeginInvoke(() =>
             {
                 if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
@@ -987,8 +1038,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
                     _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
                     _host.DisguiseView.SetStatusBanner(
                         shouldTranslate
-                            ? $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms · 翻译中..."
-                            : $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms");
+                            ? $"{engineBadge} {dlgRes.ElapsedMs}ms · 翻译中..."
+                            : $"{engineBadge} {dlgRes.ElapsedMs}ms");
                 }
                 DialogueUpdated?.Invoke(entry);
             });

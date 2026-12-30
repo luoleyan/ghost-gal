@@ -166,7 +166,8 @@ public partial class App : System.Windows.Application
             stageScreen.Value,
             _overlayHost.StageSize,
             _overlayHost.Renderer.LastSourceSize,
-            _coordinator.ActiveProfile.DialogueRoi);
+            _coordinator.ActiveProfile.DialogueRoi,
+            _coordinator.ActiveProfile.SpeakerRoi);
 
         _roiEditor.Completed += result =>
         {
@@ -183,16 +184,17 @@ public partial class App : System.Windows.Application
                 return;
             }
 
-            if (result.IsSpeakerRoi)
+            // Persist both ROIs BEFORE EndRoiEditOverlay so TextDisguise resumes RoiDiffSampler on the updated ROIs!
+            _coordinator?.ApplyDualRoi(result.DialogueRoi, result.SpeakerRoi, switchToCroppedStrip: false);
+            _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: false);
+
+            if (editSnap.PriorMode == GhostGal.Core.Profiles.OverlayViewMode.FullVisual &&
+                result.DialogueRoi.HasValue &&
+                _coordinator?.CurrentViewMode == GhostGal.Core.Profiles.OverlayViewMode.FullVisual)
             {
-                _coordinator?.ApplySpeakerRoi(result.Roi);
-                _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: true);
+                _coordinator.TrySwitchViewMode(GhostGal.Core.Profiles.OverlayViewMode.CroppedStrip);
             }
-            else
-            {
-                _coordinator?.EndRoiEditOverlay(editSnap, restorePriorBoundsAndCrop: false);
-                _coordinator?.ApplyDialogueRoi(result.Roi, switchToCroppedStrip: true);
-            }
+
             _controlCenter?.RefreshAll();
         };
 
