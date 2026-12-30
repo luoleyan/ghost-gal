@@ -337,4 +337,148 @@ public sealed class M4DisguiseErgonomicsE2ETests : IDisposable
             Assert.True(coordinator.DetachAndRestore().JournalDeleted);
         });
     }
+
+    [Fact]
+    public void CorruptSecretsWarning_VisibleInTargetPicker_SurvivesAttach_AndClearsAfterCleanSecretWrite()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-warn.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-warn.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-warn.json");
+        string secretsPath = Path.Combine(_tempDir, "secrets-warn.bin");
+        File.WriteAllText(secretsPath, "{ broken secrets for picker");
+
+        using var target = TestDummyHandle.Start(_tempDir, "--dialogue-script --width 800 --height 520", "M4WarnPersist");
+
+        RunOnSta(disp =>
+        {
+            using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+            using var coordinator = new AppLifecycleCoordinator(
+                journalPath,
+                new WasapiProcessAudioController(),
+                ShellTaskbarTabController.Instance,
+                profilePath,
+                settingsPath,
+                secretStore: new DpapiSecretStore(secretsPath));
+
+            Assert.False(string.IsNullOrWhiteSpace(coordinator.ActiveWarning));
+
+            var picker = new TargetPickerWindow(coordinator, host);
+            picker.Show();
+            PumpDispatcher(disp, 60);
+            var banner = Assert.IsType<System.Windows.Controls.Border>(picker.FindName("StartupWarningBanner"));
+            Assert.Equal(System.Windows.Visibility.Visible, banner.Visibility);
+            picker.Close();
+            PumpDispatcher(disp, 40);
+
+            var cand = new CandidateWindowInfo(
+                target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M4WarnPersist", target.ClassName,
+                TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+
+            Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+
+            // Startup corrupt-secret warning must survive Attach()!
+            Assert.False(string.IsNullOrWhiteSpace(coordinator.ActiveWarning));
+            Assert.Contains("密钥加密文件损坏", coordinator.ActiveWarning!);
+
+            // Saving a clean secret rewrites secrets.bin cleanly and clears the "secrets" warning.
+            var cfg = coordinator.CurrentSettings.EffectiveTranslationConfig with { Provider = TranslationProviderId.DeepL };
+            coordinator.UpdateTranslationConfig(cfg, newApiKey: "clean-recovered-key:fx");
+            Assert.True(string.IsNullOrWhiteSpace(coordinator.ActiveWarning) || !coordinator.ActiveWarning!.Contains("密钥加密文件损坏"));
+
+            Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+        });
+    }
+
+    [Fact]
+    public void BeginRoiEditOverlayExpansion_DuringPeekVisual_ExitsPeekSoTextDisguiseResumesSampling()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-peekroi.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-peekroi.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-peekroi.json");
+        using var target = TestDummyHandle.Start(_tempDir, "--dialogue-script --width 800 --height 520", "M4PeekRoi");
+
+        RunOnSta(disp =>
+        {
+            using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+            using var coordinator = new AppLifecycleCoordinator(
+                journalPath,
+                new WasapiProcessAudioController(),
+                ShellTaskbarTabController.Instance,
+                profilePath,
+                settingsPath);
+
+            var cand = new CandidateWindowInfo(
+                target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M4PeekRoi", target.ClassName,
+                TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+
+            Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+            coordinator.ApplyDualRoi(new NormalizedRect(0.06, 0.74, 0.88, 0.20), null, switchToCroppedStrip: false);
+            Assert.True(coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise));
+            Assert.True(coordinator.TogglePeekVisual());
+            Assert.True(coordinator.IsPeekingVisual);
+
+            var snap = coordinator.BeginRoiEditOverlayExpansion();
+            Assert.NotNull(snap);
+            Assert.False(coordinator.IsPeekingVisual);
+
+            coordinator.EndRoiEditOverlay(snap!, restorePriorBoundsAndCrop: true);
+            PumpDispatcher(disp, 40);
+
+            Assert.False(coordinator.IsPeekingVisual);
+            Assert.True(host.IsShowingDisguise);
+            Assert.True(coordinator.IsRoiSamplerActive);
+
+            Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+        });
+    }
+
+    [Fact]
+    public void StealthTextView_ActiveSearch_PreservesItemsSourceOnNonMatchingUpdate_AndSanitizesDirectAppearanceCalls()
+    {
+        RunOnSta(_ =>
+        {
+            var view = new StealthTextView();
+            var listBox = Assert.IsType<System.Windows.Controls.ListBox>(view.FindName("DialogueLinesList"));
+
+            var entries = Enumerable.Range(1, 200)
+                .Select(i => new DialogueHistoryEntry(
+                    i, DateTimeOffset.UtcNow.AddSeconds(i),
+                    i == 1 ? "银花" : "旁白",
+                    i == 1 ? "海辺の約束" : $"普通台词 #{i}",
+                    i == 1 ? "海边的约定" : $"Line #{i}",
+                    false, 4, 10, null))
+                .ToList();
+
+            view.SetTranslationMode(TranslationMode.Bilingual);
+            view.UpdateDialogue(entries);
+            view.SetHistoryDrawerOpen(true);
+            view.SetSearchQuery("银花 约定");
+            Assert.Equal(1, view.RenderedRowCount);
+
+            object? itemsSourceBefore = listBox.ItemsSource;
+            Assert.NotNull(itemsSourceBefore);
+
+            // Incoming non-matching OCR line during active search must NOT churn ItemsSource / reset scroll!
+            entries.Add(new DialogueHistoryEntry(201, DateTimeOffset.UtcNow.AddSeconds(201), "路人", "全然違う台詞", "完全无关的新台词", false, 4, 10, null));
+            view.UpdateDialogue(entries);
+            Assert.Equal(1, view.RenderedRowCount);
+            Assert.Same(itemsSourceBefore, listBox.ItemsSource);
+
+            // Direct ApplyDisguiseAppearance call must sanitize newlines/control chars and enforce 80/60 char caps.
+            view.ApplyDisguiseAppearance(
+                DisguiseSkinKind.Terminal,
+                12.5,
+                1.35,
+                "hdr\r\nline2\t" + new string('a', 100),
+                "st\u0007\n" + new string('b', 80));
+
+            Assert.Equal(80, view.EffectiveHeaderTitle.Length);
+            Assert.DoesNotContain('\r', view.EffectiveHeaderTitle);
+            Assert.DoesNotContain('\n', view.EffectiveHeaderTitle);
+            Assert.DoesNotContain('\t', view.EffectiveHeaderTitle);
+            Assert.Equal(60, view.EffectiveStatusRightText.Length);
+            Assert.DoesNotContain('\u0007', view.EffectiveStatusRightText);
+            Assert.DoesNotContain('\n', view.EffectiveStatusRightText);
+        });
+    }
 }

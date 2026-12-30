@@ -62,6 +62,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     private IReadOnlyList<DialogueHistoryEntry> _currentDisplayedEntries = [];
     private int _renderedRowCount;
     private long _lastRenderedSequenceId;
+    private string? _lastActiveSearchRenderKey;
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
     {
@@ -109,8 +110,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         _skin = skin;
         _fontSize = double.IsFinite(fontSize) ? Math.Clamp(fontSize, 10.0, 22.0) : GameProfile.DefaultDisguiseFontSize;
         _lineHeightMultiplier = double.IsFinite(lineHeightMultiplier) ? Math.Clamp(lineHeightMultiplier, 1.0, 2.0) : GameProfile.DefaultDisguiseLineHeight;
-        _customHeaderTitle = string.IsNullOrWhiteSpace(customHeaderTitle) ? null : customHeaderTitle.Trim();
-        _customStatusText = string.IsNullOrWhiteSpace(customStatusText) ? null : customStatusText.Trim();
+        _customHeaderTitle = GameProfile.SanitizeSingleLine(customHeaderTitle, maxLength: 80);
+        _customStatusText = GameProfile.SanitizeSingleLine(customStatusText, maxLength: 60);
 
         (string defaultHeader, string defaultStatus) = GetSkinDefaults(skin);
         TxtSkinHeader.Text = _customHeaderTitle ?? defaultHeader;
@@ -234,6 +235,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         {
             _currentDisplayedEntries = [];
             _renderedRowCount = 0;
+            _lastActiveSearchRenderKey = null;
             TxtHistoryMatchCount.Text = "0 / 0";
             TxtEmptyHint.Text = "等待对话框内容稳定（8Hz 零空转差分监测中）...";
             TxtEmptyHint.Visibility = Visibility.Visible;
@@ -242,6 +244,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         }
 
         IReadOnlyList<DialogueHistoryEntry> sourceEntries;
+        bool isActivelySearching = _isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery);
         if (_isHistoryDrawerOpen)
         {
             sourceEntries = DialogueHistorySearchFilter.Filter(_history, _searchQuery);
@@ -271,10 +274,28 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         if (sourceEntries.Count == 0)
         {
             _renderedRowCount = 0;
+            _lastActiveSearchRenderKey = null;
             TxtEmptyHint.Text = $"未找到匹配「{_searchQuery.Trim()}」的历史台词。";
             TxtEmptyHint.Visibility = Visibility.Visible;
             DialogueLinesList.ItemsSource = Array.Empty<DisguiseLineRow>();
             return;
+        }
+
+        long latestSeq = _history[^1].SequenceId;
+        string? searchRenderKey = null;
+        if (isActivelySearching)
+        {
+            searchRenderKey = BuildFilteredRenderKey(sourceEntries, latestSeq, isDark);
+            if (string.Equals(searchRenderKey, _lastActiveSearchRenderKey, StringComparison.Ordinal) &&
+                DialogueLinesList.ItemsSource is not null)
+            {
+                // Preserve exact virtualized ListBox viewport & scroll offset when filtered search results did not change!
+                return;
+            }
+        }
+        else
+        {
+            _lastActiveSearchRenderKey = null;
         }
 
         TxtEmptyHint.Visibility = Visibility.Collapsed;
@@ -286,7 +307,6 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         double primaryLineHeight = Math.Round(primaryFontSize * _lineHeightMultiplier, 1);
         double secondaryLineHeight = Math.Round(secondaryFontSize * _lineHeightMultiplier, 1);
 
-        long latestSeq = _history[^1].SequenceId;
         var rows = new List<DisguiseLineRow>(sourceEntries.Count);
 
         for (int i = 0; i < sourceEntries.Count; i++)
@@ -404,7 +424,50 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         }
 
         _renderedRowCount = rows.Count;
+        ScrollViewer? scrollViewer = isActivelySearching ? FindVisualDescendant<ScrollViewer>(DialogueLinesList) : null;
+        double savedVerticalOffset = scrollViewer?.VerticalOffset ?? 0;
+
         DialogueLinesList.ItemsSource = rows;
+        _lastActiveSearchRenderKey = searchRenderKey;
+
+        if (scrollViewer is not null && savedVerticalOffset > 0)
+        {
+            scrollViewer.ScrollToVerticalOffset(savedVerticalOffset);
+        }
+    }
+
+    private string BuildFilteredRenderKey(IReadOnlyList<DialogueHistoryEntry> entries, long latestSeq, bool isDark)
+    {
+        var sb = new StringBuilder(entries.Count * 40);
+        sb.Append(isDark ? 'D' : 'L')
+          .Append('|').Append((int)_skin)
+          .Append('|').Append((int)_translationMode)
+          .Append('|').Append(_fontSize.ToString("F1"))
+          .Append('|').Append(_lineHeightMultiplier.ToString("F2"));
+        foreach (var e in entries)
+        {
+            sb.Append('\u001E')
+              .Append(e.SequenceId)
+              .Append('|').Append(e.SequenceId == latestSeq ? '1' : '0')
+              .Append('|').Append(e.Speaker)
+              .Append('|').Append(e.OriginalText)
+              .Append('|').Append(e.TranslatedText)
+              .Append('|').Append(e.ErrorNote);
+        }
+        return sb.ToString();
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            var nested = FindVisualDescendant<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private void ScrollToLatest()

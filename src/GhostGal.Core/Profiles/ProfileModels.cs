@@ -218,7 +218,7 @@ public sealed record GameProfile(
         };
     }
 
-    private static string? SanitizeSingleLine(string? value, int maxLength)
+    public static string? SanitizeSingleLine(string? value, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

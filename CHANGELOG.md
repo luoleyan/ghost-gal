@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `WinRtOcrEngine` 透出实际解析的 `ResolvedLanguageTag`，并在 `StealthTextView` 状态条展示如 `WinRT-OCR [zh-Hans-CN] 5ms`。
   - `OnnxOcrEngine.ScheduleIdleUnload()` 在 `!IsLoaded` 时直接返回零 Timer；`RoiDiffSampler` 增加 DXGI 4-bpp 格式守卫（跳过 HDR `R16G16B16A16_Float`/`NV12`，兼容 `R8G8B8A8` R/B 互换与格式切换重建）；`RoiDiffDebounceMachine` 将 `AdvanceNext` 快探升级为 `600ms` 时间窗。
   - 修复 `GhostGal.App.csproj` 单文件发布 `NETSDK1236` 警告（自动启用 `IncludeNativeLibrariesForSelfExtract` 并前置静态库剔除时机），`dotnet publish -p:PublishSingleFile=true` 实现 **0 警告、0 错误**。
-  - 全量验证：Debug/Release/单文件发布均为 `0` 警告，`130/130` 自动化测试通过（Core `75/75`、OCR/Trans `16/16`、Win32/E2E `39/39`），Release 标定 Private Working Set `62.46 MB`、稳态多核 CPU `0.64%`（详见 `docs/superpowers/m4/m4-verification-report.md`）。
+  - 全量验证：Debug/Release/单文件发布均为 `0` 警告，`135/135` 自动化测试通过（Core `75/75`、OCR/Trans `17/17`、Win32/E2E `43/43`），含独立 Pro 整分支复核 6 项 Important 缺陷 TDD 修复（启动期损坏告警留存与选窗展示、DPAPI 锁回退防重复备份、HTTP 错误截断前脱敏、`PeekVisual` 中编辑双 ROI 自动退出 Peek、搜索态非匹配新句防重置滚动位置、直接调用 `ApplyDisguiseAppearance` 统一清洗标题），Release 标定 Private Working Set `62.46 MB`、稳态多核 CPU `0.64%`（详见 `docs/superpowers/m4/m4-verification-report.md`）。
 
 ## [0.3.0] - 2026-12-29
 

@@ -55,7 +55,7 @@ public sealed class OpenAiCompatibleProvider(HttpClient httpClient, ISecretStore
             string respText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                string safeSnippet = PathSanitizer.ScrubSecret(Truncate(respText, 140), apiKey);
+                string safeSnippet = Truncate(PathSanitizer.ScrubSecret(respText, apiKey), 140);
                 throw new TranslationProviderException($"OpenAI 接口返回 HTTP {(int)resp.StatusCode}：{safeSnippet}");
             }
 

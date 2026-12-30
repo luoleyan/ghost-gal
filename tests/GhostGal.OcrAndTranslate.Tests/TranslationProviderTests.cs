@@ -322,6 +322,47 @@ public sealed class TranslationProviderTests
         Assert.Contains("\"model\":\"qwen2.5:7b\"", capturedBody!);
     }
 
+    [Fact]
+    public async Task Providers_ScrubSecretBeforeTruncatingLongHttpErrorBody_EvenWhenSecretStraddlesChar140()
+    {
+        const string secret = "sk-boundary-secret-9876543210";
+        string bodyWithBoundarySecret = new string('X', 128) + secret + new string('Y', 80);
+
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.DeepLApiKey, secret);
+        secrets.SetSecret(TranslationSecretKeys.OpenAiApiKey, secret);
+
+        using var errHttp = new HttpClient(new StubHttpHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent(bodyWithBoundarySecret, Encoding.UTF8, "text/plain"),
+            })));
+
+        var deeplCfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.DeepL,
+            EndpointUrl = "https://proxy.example.test/v2/translate",
+        };
+        var deeplEx = await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            new TranslationProviderFactory(secrets, errHttp).Create(deeplCfg)
+                .TranslateAsync(new TranslationRequest(1, "テスト", null, [], deeplCfg), CancellationToken.None));
+        Assert.DoesNotContain("sk-boundary", deeplEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("9876543210", deeplEx.Message, StringComparison.Ordinal);
+        Assert.EndsWith("...", deeplEx.Message, StringComparison.Ordinal);
+
+        var openAiCfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.OpenAiCompatible,
+            EndpointUrl = "https://api.example.test/v1/chat/completions",
+        };
+        var openAiEx = await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            new TranslationProviderFactory(secrets, errHttp).Create(openAiCfg)
+                .TranslateAsync(new TranslationRequest(2, "テスト", null, [], openAiCfg), CancellationToken.None));
+        Assert.DoesNotContain("sk-boundary", openAiEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("9876543210", openAiEx.Message, StringComparison.Ordinal);
+        Assert.EndsWith("...", openAiEx.Message, StringComparison.Ordinal);
+    }
+
     private sealed class InMemorySecretStore : ISecretStore
     {
         private readonly Dictionary<string, string> _map = new(StringComparer.OrdinalIgnoreCase);

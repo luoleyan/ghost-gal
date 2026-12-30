@@ -30,9 +30,9 @@
 | **Release 全量构建** | `dotnet build GhostGal.sln -c Release` → **0 警告 / 0 错误** | PASS |
 | **单文件发布零警告验证** | `dotnet publish src/GhostGal.App/GhostGal.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true` → **0 警告 / 0 错误**（无 `NETSDK1236`） | PASS |
 | **Core 纯逻辑单元测试** | `GhostGal.Core.Tests` → **75 / 75 PASS**（较 v0.3.0 新增 6 项 M4 核心测试） | PASS |
-| **OCR & 翻译单元测试** | `GhostGal.OcrAndTranslate.Tests` → **16 / 16 PASS**（较 v0.3.0 新增 7 项 DeepLX / 反代 / 密钥裁剪 / WinRT 标签 / ONNX Timer 测试） | PASS |
-| **Win32 / D3D11 / E2E 集成测试** | `GhostGal.Platform.Win32.Tests` → **39 / 39 PASS**（较 v0.3.0 新增 6 项 DPAPI 损坏取证、DXGI HDR/RGBA 守卫、双 ROI 框选、200 条搜索抽屉与导出、控制中心草稿保护测试） | PASS |
-| **全套自动化测试总计** | **130 / 130 PASS（0 失败 / 0 跳过）** | PASS |
+| **OCR & 翻译单元测试** | `GhostGal.OcrAndTranslate.Tests` → **17 / 17 PASS**（较 v0.3.0 新增 8 项 DeepLX / 反代 / 密钥裁剪 / 截断前脱敏 / WinRT 标签 / ONNX Timer 测试） | PASS |
+| **Win32 / D3D11 / E2E 集成测试** | `GhostGal.Platform.Win32.Tests` → **43 / 43 PASS**（较 v0.3.0 新增 10 项 DPAPI 损坏取证与锁回退、DXGI HDR/RGBA 守卫、双 ROI 框选、Peek 中编辑 ROI、200 条搜索抽屉滚动保持与导出、启动期告警留存测试） | PASS |
+| **全套自动化测试总计** | **135 / 135 PASS（0 失败 / 0 跳过）** | PASS |
 | **静态红线审计 (`src/`)** | 零可执行 `SendInput`/`SetWindowsHookEx`/`WriteProcessMemory`/`CreateRemoteThread`；`D3D11ProjectionRenderer.cs` 零 `Staging`/`CopyResource`/`Map`；`NativeOverlayWindowHost.cs` 零 `AllowsTransparency`/`CS_OWNDC`；`spikes/` 零改动 | PASS |
 
 ---

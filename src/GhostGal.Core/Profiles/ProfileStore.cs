@@ -212,6 +212,42 @@ public sealed class AppSettingsStore
     }
 }
 
+public static class CorruptFileBackupHelper
+{
+    public static (bool Succeeded, bool MovedAside, string Note) TryBackupCorruptFile(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath))
+            {
+                return (true, true, string.Empty);
+            }
+
+            string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff");
+            string backupPath = $"{filePath}.corrupt.{stamp}";
+            for (int suffix = 1; File.Exists(backupPath) && suffix < 100; suffix++)
+            {
+                backupPath = $"{filePath}.corrupt.{stamp}_{suffix}";
+            }
+
+            try
+            {
+                File.Move(filePath, backupPath, overwrite: false);
+                return (true, true, $"备份文件: {Path.GetFileName(backupPath)}");
+            }
+            catch
+            {
+                File.Copy(filePath, backupPath, overwrite: false);
+                return (true, false, $"备份文件: {Path.GetFileName(backupPath)}");
+            }
+        }
+        catch
+        {
+            return (false, false, string.Empty);
+        }
+    }
+}
+
 internal static class AtomicJsonFileHelper
 {
     public static void WriteAtomic<T>(string filePath, T payload, JsonSerializerOptions options)
@@ -234,31 +270,6 @@ internal static class AtomicJsonFileHelper
         File.Move(tempPath, filePath, overwrite: true);
     }
 
-    public static string BackupCorruptFile(string filePath)
-    {
-        try
-        {
-            if (!File.Exists(filePath))
-            {
-                return string.Empty;
-            }
-
-            string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff");
-            string backupPath = $"{filePath}.corrupt.{stamp}";
-            try
-            {
-                // Move corrupt file aside once so subsequent reads don't spawn duplicate .corrupt.* copies.
-                File.Move(filePath, backupPath, overwrite: true);
-            }
-            catch
-            {
-                File.Copy(filePath, backupPath, overwrite: true);
-            }
-            return $"备份文件: {Path.GetFileName(backupPath)}";
-        }
-        catch
-        {
-            return string.Empty;
-        }
-    }
+    public static string BackupCorruptFile(string filePath) =>
+        CorruptFileBackupHelper.TryBackupCorruptFile(filePath).Note;
 }

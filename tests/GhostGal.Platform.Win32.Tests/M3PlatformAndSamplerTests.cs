@@ -83,6 +83,42 @@ public sealed class M3PlatformAndSamplerTests : IDisposable
     }
 
     [Fact]
+    public void DpapiSecretStore_UnsupportedSchema_AndLockedFileFallback_NeverSpawnsDuplicateBackupsOrOverwritesUnbackedEvidence()
+    {
+        // 1. Unsupported SchemaVersion creates a single forensic backup and sets LastWarning.
+        string schemaPath = Path.Combine(_tempDir, "secrets-schema.bin");
+        File.WriteAllText(schemaPath, """{"SchemaVersion":99,"CipherBlobs":{}}""");
+        var schemaStore = new DpapiSecretStore(schemaPath);
+        Assert.False(string.IsNullOrWhiteSpace(schemaStore.ValidateStoreHealth()));
+        Assert.Single(Directory.GetFiles(_tempDir, "secrets-schema.bin.corrupt.*"));
+
+        // 2. Corrupt file held open with FileShare.Read (File.Move fails, File.Copy succeeds):
+        //    repeated reads must NOT spawn duplicate .corrupt.* copies!
+        string copyFallbackPath = Path.Combine(_tempDir, "secrets-locked-read.bin");
+        File.WriteAllText(copyFallbackPath, "{ broken locked json");
+        using (var readLock = new FileStream(copyFallbackPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var lockedStore = new DpapiSecretStore(copyFallbackPath);
+            Assert.False(string.IsNullOrWhiteSpace(lockedStore.ValidateStoreHealth()));
+            Assert.Single(Directory.GetFiles(_tempDir, "secrets-locked-read.bin.corrupt.*"));
+
+            Assert.False(lockedStore.HasSecret("openai"));
+            Assert.Null(lockedStore.GetSecret("deepl"));
+            Assert.Single(Directory.GetFiles(_tempDir, "secrets-locked-read.bin.corrupt.*"));
+        }
+
+        // 3. Corrupt file held with exclusive FileShare.None (neither read nor backup possible):
+        //    SetSecret must throw rather than silently overwriting unbacked-up evidence.
+        string exclusivePath = Path.Combine(_tempDir, "secrets-exclusive.bin");
+        File.WriteAllText(exclusivePath, "{ exclusive corrupt");
+        using (var exclusiveLock = new FileStream(exclusivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var exStore = new DpapiSecretStore(exclusivePath);
+            Assert.ThrowsAny<IOException>(() => exStore.SetSecret("deepl", "should-not-overwrite"));
+        }
+    }
+
+    [Fact]
     public void RoiDiffSampler_UnsupportedFormatSkipsSafely_AndRgbaSwapsChannelsToBgra()
     {
         Assert.True(RoiDiffSampler.IsSupported4BppFormat(Format.B8G8R8A8_UNorm));

@@ -41,10 +41,12 @@ public partial class TargetPickerWindow : Window
         Icon = AppIconFactory.GetWpfWindowIcon();
 
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
+        _coordinator.WarningChanged += OnCoordinatorWarningChanged;
         Closed += (_, _) =>
         {
             AmbientBackdrop.DetachPointerTracking();
             ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
+            _coordinator.WarningChanged -= OnCoordinatorWarningChanged;
         };
 
         ApplyThemeVisuals();
@@ -120,11 +122,37 @@ public partial class TargetPickerWindow : Window
         SearchBarBorder.BorderBrush = (MediaBrush)Resources[focused ? "AccentBrush" : "BorderSubtleBrush"];
     }
 
+    private void OnCoordinatorWarningChanged(string? _)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(UpdateStartupWarningBanner);
+            return;
+        }
+        UpdateStartupWarningBanner();
+    }
+
     public void RefreshAll()
     {
         UpdateJournalBanner();
+        UpdateStartupWarningBanner();
         RefreshCandidateList();
         UpdateAttachButtonState();
+    }
+
+    private void UpdateStartupWarningBanner()
+    {
+        string? warn = _coordinator.ActiveWarning;
+        if (string.IsNullOrWhiteSpace(warn))
+        {
+            StartupWarningBanner.Visibility = Visibility.Collapsed;
+            TxtStartupWarning.Text = string.Empty;
+        }
+        else
+        {
+            TxtStartupWarning.Text = warn;
+            StartupWarningBanner.Visibility = Visibility.Visible;
+        }
     }
 
     private void UpdateJournalBanner()

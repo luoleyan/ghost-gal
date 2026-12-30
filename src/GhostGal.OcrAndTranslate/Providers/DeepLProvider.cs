@@ -96,7 +96,7 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
             string respText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                string safeSnippet = PathSanitizer.ScrubSecret(Truncate(respText, 140), apiKey);
+                string safeSnippet = Truncate(PathSanitizer.ScrubSecret(respText, apiKey), 140);
                 throw new TranslationProviderException($"DeepL 接口返回 HTTP {(int)resp.StatusCode}：{safeSnippet}");
             }
 

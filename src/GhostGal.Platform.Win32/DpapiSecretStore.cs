@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GhostGal.Core.Diagnostics;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Translation;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -25,6 +26,7 @@ public sealed class DpapiSecretStore : ISecretStore
     private readonly string _filePath;
     private readonly object _lock = new();
     private string? _lastWarning;
+    private (long Length, long LastWriteUtcTicks)? _backedUpCorruptSignature;
 
     public string? LastWarning
     {
@@ -118,6 +120,7 @@ public sealed class DpapiSecretStore : ISecretStore
 
             SaveMapAtomicLocked(map);
             _lastWarning = null;
+            _backedUpCorruptSignature = null;
         }
     }
 
@@ -137,12 +140,31 @@ public sealed class DpapiSecretStore : ISecretStore
                 throw new InvalidDataException($"Unsupported secret store schema (version={doc?.SchemaVersion}).");
             }
             _lastWarning = null;
+            _backedUpCorruptSignature = null;
             return new Dictionary<string, string>(doc.CipherBlobs, StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
-            string backupNote = BackupCorruptFile(_filePath);
-            _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏，已备份并重置 ({ex.GetType().Name})。{backupNote}");
+            var sig = TryGetFileSignature(_filePath);
+            if (sig.HasValue && _backedUpCorruptSignature == sig)
+            {
+                // Already backed up via Copy fallback while original remains locked on disk; never duplicate backups.
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var backup = CorruptFileBackupHelper.TryBackupCorruptFile(_filePath);
+            if (backup.Succeeded)
+            {
+                _backedUpCorruptSignature = backup.MovedAside ? null : sig;
+                _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏，已备份并重置 ({ex.GetType().Name})。{backup.Note}");
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏且无法创建取证备份 ({ex.GetType().Name})，已拒绝覆盖。");
+            if (throwOnIoFailure && File.Exists(_filePath))
+            {
+                throw new IOException("Refusing to overwrite corrupt secret store because forensic backup failed.", ex);
+            }
             return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex)
@@ -153,27 +175,17 @@ public sealed class DpapiSecretStore : ISecretStore
         }
     }
 
-    private static string BackupCorruptFile(string filePath)
+    private static (long Length, long LastWriteUtcTicks)? TryGetFileSignature(string filePath)
     {
         try
         {
-            if (!File.Exists(filePath)) return string.Empty;
-            string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff");
-            string backupPath = $"{filePath}.corrupt.{stamp}";
-            try
-            {
-                // Move corrupt file aside once so subsequent reads don't spawn duplicate .corrupt.* copies.
-                File.Move(filePath, backupPath, overwrite: true);
-            }
-            catch
-            {
-                File.Copy(filePath, backupPath, overwrite: true);
-            }
-            return $"备份文件: {Path.GetFileName(backupPath)}";
+            var fi = new FileInfo(filePath);
+            if (!fi.Exists) return null;
+            return (fi.Length, fi.LastWriteTimeUtc.Ticks);
         }
         catch
         {
-            return string.Empty;
+            return null;
         }
     }
 

@@ -240,6 +240,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             _translationCoordinator.UpdateBackend(_translationFactory.Create(normalized));
         }
+        if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
+        {
+            ClearWarning("secrets");
+        }
         SettingsChanged?.Invoke(_currentSettings);
     }
 
@@ -251,6 +255,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (!_hasTranslationOverride && _currentSettings.EffectiveTranslationConfig.Provider == provider)
         {
             _translationCoordinator.UpdateBackend(_translationFactory.Create(_currentSettings.EffectiveTranslationConfig));
+        }
+        if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
+        {
+            ClearWarning("secrets");
         }
         Log.Add("Info", $"Cleared DPAPI secret for translation provider {provider}.");
     }
@@ -400,7 +408,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             DetachAndRestore();
             Interlocked.Increment(ref _lifecycleEpoch);
-            _warnings.ClearAll();
+            ClearSessionWarnings();
             _host = host;
             WireHostEvents(host);
 
@@ -792,6 +800,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
         {
             return null;
+        }
+
+        // If PeekVisual is active, exit it cleanly first so TextDisguise bounds are captured
+        // and EndRoiEditOverlay never leaves _peekController.IsPeeking stuck true.
+        if (_peekController.IsPeeking)
+        {
+            ExitPeekToTextDisguise();
         }
 
         var priorMode = SessionState.CurrentViewMode;
@@ -1471,8 +1486,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _activeProfile = null;
             _preBossState = null;
             _lastHotkeyResults = [];
-            _warnings.ClearAll();
-            PublishWarnings(); // M2 minor #6: notify WarningChanged subscribers with null on detach.
+            ClearSessionWarnings();
+            PublishWarnings(); // M2 minor #6: notify WarningChanged subscribers on detach while preserving startup store warnings.
             SessionState.MarkDetached();
             try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
             try { ProfileChanged?.Invoke(null); } catch { }
@@ -1484,6 +1499,19 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         return report;
+    }
+
+    private void ClearSessionWarnings()
+    {
+        _warnings.Clear("stow");
+        _warnings.Clear("borderless");
+        _warnings.Clear("hotkey");
+        _warnings.Clear("wda");
+        _warnings.Clear("ocr");
+        _warnings.Clear("topmost");
+        _warnings.Clear("unboss");
+        _warnings.Clear("keep-in-place");
+        _warnings.Clear("uipi");
     }
 
     private void ApplyExcludeFromCaptureLocked(bool exclude)
