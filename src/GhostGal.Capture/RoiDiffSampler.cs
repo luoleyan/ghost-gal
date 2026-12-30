@@ -30,10 +30,12 @@ public sealed class RoiDiffSampler : IDisposable
     private ID3D11Texture2D? _dlgStaging;
     private int _dlgStagingW;
     private int _dlgStagingH;
+    private Format _dlgStagingFormat;
 
     private ID3D11Texture2D? _spkStaging;
     private int _spkStagingW;
     private int _spkStagingH;
+    private Format _spkStagingFormat;
 
     private long _lastSampleMs = long.MinValue;
     private long _stagingReadbackCount;
@@ -44,6 +46,12 @@ public sealed class RoiDiffSampler : IDisposable
     public bool IsActive { get { lock (_lock) return _active && !_disposed; } }
     public long StagingReadbackCount => Volatile.Read(ref _stagingReadbackCount);
     public long OcrTriggerCount => Volatile.Read(ref _ocrTriggerCount);
+
+    public static bool IsSupported4BppFormat(Format format) =>
+        format is Format.B8G8R8A8_UNorm
+            or Format.B8G8R8A8_UNorm_SRgb
+            or Format.R8G8B8A8_UNorm
+            or Format.R8G8B8A8_UNorm_SRgb;
 
     public RoiDiffSampler(int sampleIntervalMs = 125, double changeThreshold = 0.018, int debounceMs = 200)
     {
@@ -113,13 +121,15 @@ public sealed class RoiDiffSampler : IDisposable
         lock (_lock)
         {
             if (_disposed || !_active || _device is null) return;
+            var desc = sourceTexture.Description;
+            if (!IsSupported4BppFormat(desc.Format)) return;
+
             if (_lastSampleMs != long.MinValue && (nowMs - _lastSampleMs) < _sampleIntervalMs)
             {
                 return;
             }
             _lastSampleMs = nowMs;
 
-            var desc = sourceTexture.Description;
             int srcW = (int)desc.Width;
             int srcH = (int)desc.Height;
             if (srcW <= 4 || srcH <= 4) return;
@@ -127,7 +137,9 @@ public sealed class RoiDiffSampler : IDisposable
             var dlgBox = ComputePixelRect(_dialogueRoi, srcW, srcH);
             if (dlgBox.Width < 4 || dlgBox.Height < 4) return;
 
-            EnsureStagingLocked(ref _dlgStaging, ref _dlgStagingW, ref _dlgStagingH, dlgBox.Width, dlgBox.Height, desc.Format);
+            bool isRgba = desc.Format is Format.R8G8B8A8_UNorm or Format.R8G8B8A8_UNorm_SRgb;
+
+            EnsureStagingLocked(ref _dlgStaging, ref _dlgStagingW, ref _dlgStagingH, ref _dlgStagingFormat, dlgBox.Width, dlgBox.Height, desc.Format);
             context.CopySubresourceRegion(
                 _dlgStaging!,
                 0, 0, 0, 0,
@@ -139,11 +151,11 @@ public sealed class RoiDiffSampler : IDisposable
             var mapped = context.Map(_dlgStaging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
             try
             {
-                DownsampleBgraToGrayPatch(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height, _grayPatch);
+                DownsampleToGrayPatch(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height, isRgba, _grayPatch);
                 var action = _debounce.Step(_grayPatch, nowMs);
                 if (action == RoiDiffAction.TriggerOcr)
                 {
-                    dlgOut = CopyMappedToBitmap(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height);
+                    dlgOut = CopyMappedToBgraBitmap(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height, isRgba);
                     callback = _onStableRoiChanged;
                     Interlocked.Increment(ref _ocrTriggerCount);
                 }
@@ -159,7 +171,7 @@ public sealed class RoiDiffSampler : IDisposable
                 var spkBox = ComputePixelRect(spkRoi, srcW, srcH);
                 if (spkBox.Width >= 4 && spkBox.Height >= 4)
                 {
-                    EnsureStagingLocked(ref _spkStaging, ref _spkStagingW, ref _spkStagingH, spkBox.Width, spkBox.Height, desc.Format);
+                    EnsureStagingLocked(ref _spkStaging, ref _spkStagingW, ref _spkStagingH, ref _spkStagingFormat, spkBox.Width, spkBox.Height, desc.Format);
                     context.CopySubresourceRegion(
                         _spkStaging!,
                         0, 0, 0, 0,
@@ -171,7 +183,7 @@ public sealed class RoiDiffSampler : IDisposable
                     var mappedSpk = context.Map(_spkStaging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
                     try
                     {
-                        spkOut = CopyMappedToBitmap(mappedSpk.DataPointer, (int)mappedSpk.RowPitch, spkBox.Width, spkBox.Height);
+                        spkOut = CopyMappedToBgraBitmap(mappedSpk.DataPointer, (int)mappedSpk.RowPitch, spkBox.Width, spkBox.Height, isRgba);
                     }
                     finally
                     {
@@ -191,11 +203,12 @@ public sealed class RoiDiffSampler : IDisposable
         ref ID3D11Texture2D? texture,
         ref int cachedW,
         ref int cachedH,
+        ref Format cachedFormat,
         int width,
         int height,
         Format format)
     {
-        if (texture is not null && cachedW == width && cachedH == height)
+        if (texture is not null && cachedW == width && cachedH == height && cachedFormat == format)
         {
             return;
         }
@@ -215,6 +228,7 @@ public sealed class RoiDiffSampler : IDisposable
         });
         cachedW = width;
         cachedH = height;
+        cachedFormat = format;
     }
 
     private void ReleaseStagingLocked()
@@ -223,11 +237,13 @@ public sealed class RoiDiffSampler : IDisposable
         _dlgStaging = null;
         _dlgStagingW = 0;
         _dlgStagingH = 0;
+        _dlgStagingFormat = Format.Unknown;
 
         _spkStaging?.Dispose();
         _spkStaging = null;
         _spkStagingW = 0;
         _spkStagingH = 0;
+        _spkStagingFormat = Format.Unknown;
     }
 
     private static PixelRect ComputePixelRect(NormalizedRect roi, int srcW, int srcH)
@@ -239,7 +255,7 @@ public sealed class RoiDiffSampler : IDisposable
         return new PixelRect(left, top, right, bottom);
     }
 
-    private static unsafe void DownsampleBgraToGrayPatch(nint dataPtr, int rowPitch, int width, int height, byte[] destGray)
+    private static unsafe void DownsampleToGrayPatch(nint dataPtr, int rowPitch, int width, int height, bool isRgba, byte[] destGray)
     {
         byte* basePtr = (byte*)dataPtr;
         for (int py = 0; py < PatchH; py++)
@@ -252,19 +268,31 @@ public sealed class RoiDiffSampler : IDisposable
             {
                 int sx = Math.Clamp((px * width) / PatchW, 0, width - 1);
                 byte* p = row + (sx * 4);
-                // BGRA -> Rec.709 fast integer luma
-                destGray[dstRow + px] = (byte)(((29 * p[0]) + (150 * p[1]) + (77 * p[2])) >> 8);
+                byte b = isRgba ? p[2] : p[0];
+                byte g = p[1];
+                byte r = isRgba ? p[0] : p[2];
+                // Rec.709 fast integer luma
+                destGray[dstRow + px] = (byte)(((29 * b) + (150 * g) + (77 * r)) >> 8);
             }
         }
     }
 
-    private static RoiFrameBitmap CopyMappedToBitmap(nint dataPtr, int rowPitch, int width, int height)
+    private static RoiFrameBitmap CopyMappedToBgraBitmap(nint dataPtr, int rowPitch, int width, int height, bool isRgba)
     {
         int stride = width * 4;
         byte[] bgra = new byte[stride * height];
         for (int y = 0; y < height; y++)
         {
             Marshal.Copy(dataPtr + (y * rowPitch), bgra, y * stride, stride);
+            if (isRgba)
+            {
+                int rowStart = y * stride;
+                int rowEnd = rowStart + stride;
+                for (int i = rowStart; i < rowEnd; i += 4)
+                {
+                    (bgra[i], bgra[i + 2]) = (bgra[i + 2], bgra[i]);
+                }
+            }
         }
         return new RoiFrameBitmap(bgra, width, height, stride);
     }

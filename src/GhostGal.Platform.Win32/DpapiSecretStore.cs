@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GhostGal.Core.Diagnostics;
 using GhostGal.Core.Translation;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -23,10 +24,28 @@ public sealed class DpapiSecretStore : ISecretStore
 
     private readonly string _filePath;
     private readonly object _lock = new();
+    private string? _lastWarning;
+
+    public string? LastWarning
+    {
+        get
+        {
+            lock (_lock) return _lastWarning;
+        }
+    }
 
     public DpapiSecretStore(string filePath)
     {
         _filePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
+    }
+
+    public string? ValidateStoreHealth()
+    {
+        lock (_lock)
+        {
+            _ = LoadMapLocked();
+            return _lastWarning;
+        }
     }
 
     public bool HasSecret(string key)
@@ -78,7 +97,7 @@ public sealed class DpapiSecretStore : ISecretStore
 
         lock (_lock)
         {
-            var map = LoadMapLocked();
+            var map = LoadMapLocked(throwOnIoFailure: true);
             if (string.IsNullOrEmpty(plaintext))
             {
                 if (!map.Remove(normalizedKey)) return;
@@ -98,10 +117,11 @@ public sealed class DpapiSecretStore : ISecretStore
             }
 
             SaveMapAtomicLocked(map);
+            _lastWarning = null;
         }
     }
 
-    private Dictionary<string, string> LoadMapLocked()
+    private Dictionary<string, string> LoadMapLocked(bool throwOnIoFailure = false)
     {
         if (!File.Exists(_filePath))
         {
@@ -114,13 +134,46 @@ public sealed class DpapiSecretStore : ISecretStore
             var doc = JsonSerializer.Deserialize<SecretFileDocument>(json, JsonOptions);
             if (doc is null || doc.SchemaVersion != 1 || doc.CipherBlobs is null)
             {
-                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                throw new InvalidDataException($"Unsupported secret store schema (version={doc?.SchemaVersion}).");
             }
+            _lastWarning = null;
             return new Dictionary<string, string>(doc.CipherBlobs, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            string backupNote = BackupCorruptFile(_filePath);
+            _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏，已备份并重置 ({ex.GetType().Name})。{backupNote}");
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            _lastWarning = PathSanitizer.SanitizeText($"无法读取密钥加密文件 ({ex.GetType().Name})，已跳过覆盖。");
+            if (throwOnIoFailure) throw;
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string BackupCorruptFile(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return string.Empty;
+            string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff");
+            string backupPath = $"{filePath}.corrupt.{stamp}";
+            try
+            {
+                // Move corrupt file aside once so subsequent reads don't spawn duplicate .corrupt.* copies.
+                File.Move(filePath, backupPath, overwrite: true);
+            }
+            catch
+            {
+                File.Copy(filePath, backupPath, overwrite: true);
+            }
+            return $"备份文件: {Path.GetFileName(backupPath)}";
         }
         catch
         {
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return string.Empty;
         }
     }
 

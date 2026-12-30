@@ -57,6 +57,97 @@ public sealed class M3PlatformAndSamplerTests : IDisposable
     }
 
     [Fact]
+    public void DpapiSecretStore_CorruptFile_CreatesSingleForensicBackup_SetsWarning_AndAllowsCleanRewrite()
+    {
+        string path = Path.Combine(_tempDir, "secrets.bin");
+        File.WriteAllText(path, "{ broken json !!!");
+
+        var store = new DpapiSecretStore(path);
+        string? warn = store.ValidateStoreHealth();
+        Assert.False(string.IsNullOrWhiteSpace(warn));
+        Assert.Equal(warn, store.LastWarning);
+
+        var backups = Directory.GetFiles(_tempDir, "secrets.bin.corrupt.*");
+        Assert.Single(backups);
+        Assert.Equal("{ broken json !!!", File.ReadAllText(backups[0]));
+
+        // Repeated reads must NOT spawn duplicate .corrupt.* copies.
+        Assert.False(store.HasSecret("openai"));
+        Assert.Single(Directory.GetFiles(_tempDir, "secrets.bin.corrupt.*"));
+
+        // Subsequent write succeeds cleanly and round-trips.
+        store.SetSecret("deepl", "key-after-recovery");
+        var fresh = new DpapiSecretStore(path);
+        Assert.Null(fresh.ValidateStoreHealth());
+        Assert.Equal("key-after-recovery", fresh.GetSecret("deepl"));
+    }
+
+    [Fact]
+    public void RoiDiffSampler_UnsupportedFormatSkipsSafely_AndRgbaSwapsChannelsToBgra()
+    {
+        Assert.True(RoiDiffSampler.IsSupported4BppFormat(Format.B8G8R8A8_UNorm));
+        Assert.True(RoiDiffSampler.IsSupported4BppFormat(Format.B8G8R8A8_UNorm_SRgb));
+        Assert.True(RoiDiffSampler.IsSupported4BppFormat(Format.R8G8B8A8_UNorm));
+        Assert.True(RoiDiffSampler.IsSupported4BppFormat(Format.R8G8B8A8_UNorm_SRgb));
+        Assert.False(RoiDiffSampler.IsSupported4BppFormat(Format.R16G16B16A16_Float));
+        Assert.False(RoiDiffSampler.IsSupported4BppFormat(Format.NV12));
+
+        var hr = D3D11.D3D11CreateDevice(
+            null,
+            DriverType.Hardware,
+            DeviceCreationFlags.BgraSupport,
+            [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0],
+            out ID3D11Device? device,
+            out ID3D11DeviceContext? context);
+        Assert.True(hr.Success && device is not null && context is not null, $"D3D11CreateDevice failed: {hr}");
+
+        using (device)
+        using (context)
+        {
+            using var hdrTex = device!.CreateTexture2D(new Texture2DDescription
+            {
+                Width = 64,
+                Height = 64,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.R16G16B16A16_Float,
+                SampleDescription = new SampleDescription(1, 0),
+                Usage = ResourceUsage.Default,
+                BindFlags = BindFlags.ShaderResource,
+            });
+
+            byte[] rgba = new byte[64 * 64 * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = 200;     // R
+                rgba[i + 1] = 50;  // G
+                rgba[i + 2] = 10;  // B
+                rgba[i + 3] = 255; // A
+            }
+            using var rgbaTex = CreateTexture(device!, 64, 64, rgba, Format.R8G8B8A8_UNorm);
+
+            var captured = new List<RoiFrameBitmap>();
+            using var sampler = new RoiDiffSampler(sampleIntervalMs: 50, debounceMs: 100);
+            sampler.Enable(device!, new NormalizedRect(0.1, 0.1, 0.8, 0.8), null, (dlg, _) => captured.Add(dlg));
+
+            // HDR R16G16B16A16_Float must skip cleanly with 0 readbacks and 0 exceptions.
+            sampler.TrySampleFrame(context!, hdrTex, nowMs: 1000);
+            Assert.Equal(0, sampler.StagingReadbackCount);
+
+            // R8G8B8A8_UNorm must swap R/B channels into BGRA output.
+            for (int i = 0; i < 6; i++)
+            {
+                sampler.TrySampleFrame(context!, rgbaTex, nowMs: 2000 + (i * 60));
+            }
+            Assert.Single(captured);
+            Assert.Equal(10, captured[0].BgraPixels[0]);  // B
+            Assert.Equal(50, captured[0].BgraPixels[1]);  // G
+            Assert.Equal(200, captured[0].BgraPixels[2]); // R
+            Assert.Equal(255, captured[0].BgraPixels[3]); // A
+        }
+    }
+
+    [Fact]
     public void RoiDiffSampler_ZeroReadbacksWhileDisabled_AndZeroTriggersOnStaticTexture()
     {
         var hr = D3D11.D3D11CreateDevice(
@@ -128,7 +219,7 @@ public sealed class M3PlatformAndSamplerTests : IDisposable
         }
     }
 
-    private static ID3D11Texture2D CreateTexture(ID3D11Device device, int width, int height, byte[] bgra)
+    private static ID3D11Texture2D CreateTexture(ID3D11Device device, int width, int height, byte[] pixels, Format format = Format.B8G8R8A8_UNorm)
     {
         var desc = new Texture2DDescription
         {
@@ -136,14 +227,14 @@ public sealed class M3PlatformAndSamplerTests : IDisposable
             Height = (uint)height,
             MipLevels = 1,
             ArraySize = 1,
-            Format = Format.B8G8R8A8_UNorm,
+            Format = format,
             SampleDescription = new SampleDescription(1, 0),
             Usage = ResourceUsage.Default,
             BindFlags = BindFlags.ShaderResource,
         };
         unsafe
         {
-            fixed (byte* ptr = bgra)
+            fixed (byte* ptr = pixels)
             {
                 var init = new SubresourceData((nint)ptr, (uint)(width * 4));
                 return device.CreateTexture2D(desc, [init]);
