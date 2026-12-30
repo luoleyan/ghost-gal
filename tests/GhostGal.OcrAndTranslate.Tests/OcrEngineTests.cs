@@ -161,6 +161,29 @@ public sealed class OcrEngineTests : IDisposable
         Assert.False(engine.IsLoaded);
     }
 
+    [Fact]
+    public void OnnxOcrEngine_ScheduleIdleUnload_WhenNotLoaded_DoesNotCreateTimer()
+    {
+        var manager = new OnnxModelManager(Path.Combine(_tempDir, "empty-models-no-timer"));
+        using var engine = new OnnxOcrEngine(manager, idleUnloadDelay: TimeSpan.FromSeconds(60));
+        Assert.False(engine.IsLoaded);
+        engine.ScheduleIdleUnload();
+        Assert.False(engine.IsIdleUnloadScheduled);
+    }
+
+    [Fact]
+    public async Task WinRtOcrEngine_PopulatesResolvedLanguageTag_OnSuccessfulRecognition()
+    {
+        var installed = WinRtOcrEngine.GetInstalledLanguageTags();
+        if (installed.Count == 0) return;
+
+        var engine = new WinRtOcrEngine();
+        var sample = RenderDialogueBitmap("Hello World 2026", "Microsoft YaHei UI", 34f);
+        var res = await engine.RecognizeAsync(sample, OcrLanguage.Auto, CancellationToken.None);
+        Assert.True(res.Succeeded, res.Warning);
+        Assert.False(string.IsNullOrWhiteSpace(res.ResolvedLanguageTag));
+    }
+
     private static RoiFrameBitmap RenderDialogueBitmap(string text, string fontFamily, float fontSize)
     {
         const int w = 720;

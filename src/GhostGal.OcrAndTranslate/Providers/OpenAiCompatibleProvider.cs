@@ -13,11 +13,12 @@ public sealed class OpenAiCompatibleProvider(HttpClient httpClient, ISecretStore
     public async Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct)
     {
         var cfg = request.Config.Normalize();
-        string? apiKey = secretStore.GetSecret(TranslationSecretKeys.OpenAiApiKey);
-        if (string.IsNullOrWhiteSpace(apiKey))
+        string? rawKey = secretStore.GetSecret(TranslationSecretKeys.OpenAiApiKey);
+        if (string.IsNullOrWhiteSpace(rawKey))
         {
             throw new TranslationProviderException("未配置 OpenAI 兼容 API Key（请在控制中心 → OCR 与翻译 中填写）。");
         }
+        string apiKey = rawKey.Trim();
 
         string systemPrompt = $"You are a concise Galgame visual novel translator ({cfg.PromptVersion}). " +
                               $"Translate the latest dialogue line naturally from {cfg.SourceLang} to {cfg.TargetLang}. " +

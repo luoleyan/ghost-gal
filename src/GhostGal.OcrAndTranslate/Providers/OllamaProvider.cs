@@ -11,11 +11,9 @@ public sealed class OllamaProvider(HttpClient httpClient) : ITranslationBackend
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     public async Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct)
     {
-        var cfg = request.Config;
-        string endpoint = !string.IsNullOrWhiteSpace(cfg.EndpointUrl)
-            ? cfg.EndpointUrl.Trim()
-            : "http://127.0.0.1:11434/api/chat";
-        string model = string.IsNullOrWhiteSpace(cfg.ModelId) ? "qwen2.5:7b" : cfg.ModelId.Trim();
+        var cfg = request.Config.Normalize();
+        string endpoint = cfg.EndpointUrl;
+        string model = cfg.ModelId;
 
         string systemPrompt = $"Translate visual novel dialogue ({cfg.PromptVersion}) naturally from {cfg.SourceLang} to {cfg.TargetLang}. Output ONLY the translated line.";
         var messages = new List<object> { new { role = "system", content = systemPrompt } };

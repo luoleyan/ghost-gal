@@ -8,42 +8,87 @@ namespace GhostGal.OcrAndTranslate.Providers;
 
 public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStore) : ITranslationBackend
 {
+    private const string LegacyOpenAiPlaceholder = "https://api.openai.com/v1/chat/completions";
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    public async Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct)
+
+    public static bool IsCustomEndpoint(string? endpointUrl)
     {
-        var cfg = request.Config;
-        string? apiKey = secretStore.GetSecret(TranslationSecretKeys.DeepLApiKey);
-        if (string.IsNullOrWhiteSpace(apiKey))
+        if (string.IsNullOrWhiteSpace(endpointUrl)) return false;
+        string trimmed = endpointUrl.Trim();
+        if (trimmed.Equals(LegacyOpenAiPlaceholder, StringComparison.OrdinalIgnoreCase)) return false;
+
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
         {
-            throw new TranslationProviderException("未配置 DeepL API Key（请在控制中心 → OCR 与翻译 中填写）。");
+            if (uri.Host.Equals("api.deepl.com", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.Equals("api-free.deepl.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
         }
 
-        string endpoint = !string.IsNullOrWhiteSpace(cfg.EndpointUrl) && cfg.EndpointUrl.Contains("deepl", StringComparison.OrdinalIgnoreCase)
-            ? cfg.EndpointUrl.Trim()
-            : (apiKey.EndsWith(":fx", StringComparison.OrdinalIgnoreCase)
+        return true;
+    }
+
+    public async Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct)
+    {
+        var cfg = request.Config.Normalize();
+        string? rawKey = secretStore.GetSecret(TranslationSecretKeys.DeepLApiKey);
+        string? apiKey = string.IsNullOrWhiteSpace(rawKey) ? null : rawKey.Trim();
+
+        bool isCustom = IsCustomEndpoint(cfg.EndpointUrl);
+        if (!isCustom && apiKey is null)
+        {
+            throw new TranslationProviderException("未配置 DeepL API Key（官方接口需填写密钥；若使用本地 DeepLX 反代，请在 Endpoint URL 填写自定义地址）。");
+        }
+
+        string endpoint = isCustom
+            ? cfg.EndpointUrl
+            : (apiKey!.EndsWith(":fx", StringComparison.OrdinalIgnoreCase)
                 ? "https://api-free.deepl.com/v2/translate"
                 : "https://api.deepl.com/v2/translate");
 
-        string targetLang = MapDeepLTargetLang(cfg.TargetLang);
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri) ||
+            !(endpointUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ||
+              endpointUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new TranslationProviderException($"无效的 DeepL / DeepLX Endpoint URL（仅支持 http/https）：{PathSanitizer.SanitizeText(endpoint)}");
+        }
+
+        string cleanPath = endpointUri.AbsolutePath.TrimEnd('/');
+        bool isDeepLxNative = isCustom &&
+                              cleanPath.EndsWith("/translate", StringComparison.OrdinalIgnoreCase) &&
+                              !cleanPath.EndsWith("/v2/translate", StringComparison.OrdinalIgnoreCase);
+
+        string targetLang = MapDeepLTargetLang(cfg.TargetLang, isDeepLxNative);
         string? sourceLang = MapDeepLSourceLang(cfg.SourceLang);
         string? contextText = cfg.UseContext && request.RecentContext.Count > 0
             ? string.Join('\n', request.RecentContext.TakeLast(Math.Max(1, cfg.ContextWindowSize)))
             : null;
 
-        var payload = new Dictionary<string, object>
+        var payload = new Dictionary<string, object>();
+        if (isDeepLxNative)
         {
-            ["text"] = new[] { request.SourceText },
-            ["target_lang"] = targetLang,
-        };
-        if (!string.IsNullOrWhiteSpace(sourceLang)) payload["source_lang"] = sourceLang;
-        if (!string.IsNullOrWhiteSpace(contextText)) payload["context"] = contextText;
+            payload["text"] = request.SourceText;
+            payload["target_lang"] = targetLang;
+            if (!string.IsNullOrWhiteSpace(sourceLang)) payload["source_lang"] = sourceLang;
+        }
+        else
+        {
+            payload["text"] = new[] { request.SourceText };
+            payload["target_lang"] = targetLang;
+            if (!string.IsNullOrWhiteSpace(sourceLang)) payload["source_lang"] = sourceLang;
+            if (!string.IsNullOrWhiteSpace(contextText)) payload["context"] = contextText;
+        }
 
         string json = JsonSerializer.Serialize(payload, JsonOptions);
-        using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpointUri)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         };
-        httpReq.Headers.TryAddWithoutValidation("Authorization", $"DeepL-Auth-Key {apiKey}");
+        if (apiKey is not null)
+        {
+            httpReq.Headers.TryAddWithoutValidation("Authorization", $"DeepL-Auth-Key {apiKey}");
+        }
 
         try
         {
@@ -51,7 +96,7 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
             string respText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                string safeSnippet = PathSanitizer.ScrubSecret(respText.Length <= 140 ? respText : respText[..140], apiKey);
+                string safeSnippet = PathSanitizer.ScrubSecret(Truncate(respText, 140), apiKey);
                 throw new TranslationProviderException($"DeepL 接口返回 HTTP {(int)resp.StatusCode}：{safeSnippet}");
             }
 
@@ -64,7 +109,13 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
                 return (textProp.GetString() ?? string.Empty).Trim();
             }
 
-            throw new TranslationProviderException("DeepL 响应格式缺少 translations[0].text。");
+            if (doc.RootElement.TryGetProperty("data", out var dataProp) &&
+                dataProp.ValueKind == JsonValueKind.String)
+            {
+                return (dataProp.GetString() ?? string.Empty).Trim();
+            }
+
+            throw new TranslationProviderException("DeepL / DeepLX 响应格式缺少 translations[0].text 或 data 字段。");
         }
         catch (OperationCanceledException)
         {
@@ -80,13 +131,16 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
         }
     }
 
-    private static string MapDeepLTargetLang(string lang)
+    private static string Truncate(string text, int maxLen) =>
+        string.IsNullOrEmpty(text) ? string.Empty : (text.Length <= maxLen ? text : text[..maxLen] + "...");
+
+    private static string MapDeepLTargetLang(string lang, bool isDeepLxNative)
     {
-        if (string.IsNullOrWhiteSpace(lang)) return "ZH-HANS";
+        if (string.IsNullOrWhiteSpace(lang)) return isDeepLxNative ? "ZH" : "ZH-HANS";
         string u = lang.Trim().ToUpperInvariant();
-        if (u is "ZH" or "ZH-CN" or "ZH-HANS") return "ZH-HANS";
-        if (u is "ZH-TW" or "ZH-HK" or "ZH-HANT") return "ZH-HANT";
-        if (u.StartsWith("EN", StringComparison.Ordinal)) return "EN-US";
+        if (u is "ZH" or "ZH-CN" or "ZH-HANS") return isDeepLxNative ? "ZH" : "ZH-HANS";
+        if (u is "ZH-TW" or "ZH-HK" or "ZH-HANT") return isDeepLxNative ? "ZH" : "ZH-HANT";
+        if (u.StartsWith("EN", StringComparison.Ordinal)) return isDeepLxNative ? "EN" : "EN-US";
         return u;
     }
 
