@@ -43,9 +43,20 @@ public sealed class RoiDiffSampler : IDisposable
     private bool _active;
     private bool _disposed;
 
-    public bool IsActive { get { lock (_lock) return _active && !_disposed; } }
+    public bool IsActive => Volatile.Read(ref _active) && !Volatile.Read(ref _disposed);
     public long StagingReadbackCount => Volatile.Read(ref _stagingReadbackCount);
     public long OcrTriggerCount => Volatile.Read(ref _ocrTriggerCount);
+
+    /// <summary>
+    /// Lock-free 8Hz cadence check so the WGC callback skips D3D11 device locking and closure allocation
+    /// on ~87% of frames (52/60fps) while in TextDisguise mode.
+    /// </summary>
+    public bool ShouldSampleAt(long nowMs)
+    {
+        if (!IsActive) return false;
+        long last = Volatile.Read(ref _lastSampleMs);
+        return last == long.MinValue || (nowMs - last) >= _sampleIntervalMs;
+    }
 
     public static bool IsSupported4BppFormat(Format format) =>
         format is Format.B8G8R8A8_UNorm
@@ -73,8 +84,8 @@ public sealed class RoiDiffSampler : IDisposable
             _speakerRoi = speakerRoi;
             _onStableRoiChanged = onStableRoiChanged ?? throw new ArgumentNullException(nameof(onStableRoiChanged));
             _debounce.Reset();
-            _lastSampleMs = long.MinValue;
-            _active = true;
+            Volatile.Write(ref _lastSampleMs, long.MinValue);
+            Volatile.Write(ref _active, true);
         }
     }
 
@@ -86,7 +97,7 @@ public sealed class RoiDiffSampler : IDisposable
             _speakerRoi = speakerRoi;
             ReleaseStagingLocked();
             _debounce.Reset();
-            _lastSampleMs = long.MinValue;
+            Volatile.Write(ref _lastSampleMs, long.MinValue);
         }
     }
 
@@ -96,7 +107,7 @@ public sealed class RoiDiffSampler : IDisposable
         {
             if (!_active) return;
             _debounce.NotifyAdvanceTriggered();
-            _lastSampleMs = long.MinValue;
+            Volatile.Write(ref _lastSampleMs, long.MinValue);
         }
     }
 
@@ -104,10 +115,10 @@ public sealed class RoiDiffSampler : IDisposable
     {
         lock (_lock)
         {
-            _active = false;
+            Volatile.Write(ref _active, false);
             _onStableRoiChanged = null;
             _debounce.Reset();
-            _lastSampleMs = long.MinValue;
+            Volatile.Write(ref _lastSampleMs, long.MinValue);
             ReleaseStagingLocked();
         }
     }
@@ -124,11 +135,12 @@ public sealed class RoiDiffSampler : IDisposable
             var desc = sourceTexture.Description;
             if (!IsSupported4BppFormat(desc.Format)) return;
 
-            if (_lastSampleMs != long.MinValue && (nowMs - _lastSampleMs) < _sampleIntervalMs)
+            long last = Volatile.Read(ref _lastSampleMs);
+            if (last != long.MinValue && (nowMs - last) < _sampleIntervalMs)
             {
                 return;
             }
-            _lastSampleMs = nowMs;
+            Volatile.Write(ref _lastSampleMs, nowMs);
 
             int srcW = (int)desc.Width;
             int srcH = (int)desc.Height;
@@ -302,8 +314,8 @@ public sealed class RoiDiffSampler : IDisposable
         lock (_lock)
         {
             if (_disposed) return;
-            _disposed = true;
-            _active = false;
+            Volatile.Write(ref _disposed, true);
+            Volatile.Write(ref _active, false);
             _onStableRoiChanged = null;
             ReleaseStagingLocked();
         }

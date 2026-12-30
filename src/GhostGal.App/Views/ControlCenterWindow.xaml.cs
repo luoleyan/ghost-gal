@@ -545,7 +545,7 @@ public partial class ControlCenterWindow : Window
     private void OnSwitchCroppedStripClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.CroppedStrip);
     private void OnSwitchTextDisguiseClick(object sender, RoutedEventArgs e) => _coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise);
     private void OnOpenRoiEditorClick(object sender, RoutedEventArgs e) => _coordinator.RequestOpenRoiCropEditor();
-    private void OnClearRoiClick(object sender, RoutedEventArgs e) => _coordinator.ApplyDialogueRoi(null, switchToCroppedStrip: false);
+    private void OnClearRoiClick(object sender, RoutedEventArgs e) => _coordinator.ApplyDualRoi(null, null, switchToCroppedStrip: false);
     private void OnAlphaDownClick(object sender, RoutedEventArgs e) => _coordinator.StepNormalOpacity(-10);
     private void OnAlphaUpClick(object sender, RoutedEventArgs e) => _coordinator.StepNormalOpacity(+10);
     private void OnNextCornerClick(object sender, RoutedEventArgs e) => _coordinator.TeleportToNextCorner();
@@ -927,6 +927,7 @@ public partial class ControlCenterWindow : Window
     private void OnSaveDisguiseTitlesClick(object sender, RoutedEventArgs e)
     {
         if (_coordinator?.ActiveProfile is null) return;
+        FlushPendingSliderSave();
         _hasUnsavedDisguiseTitleDraft = false;
         string? header = TxtCustomHeaderTitle.Text;
         string? status = TxtCustomStatusText.Text;

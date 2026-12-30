@@ -264,8 +264,13 @@ public sealed class TranslationProviderTests
             EndpointUrl = "file:///C:/Windows/System32/drivers/etc/hosts",
         };
 
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint(cfg.EndpointUrl));
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint("not-a-valid-url"));
+
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.DeepLApiKey, "valid-key:fx");
         using var http = new HttpClient(new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))));
-        var provider = new TranslationProviderFactory(new InMemorySecretStore(), http).Create(cfg);
+        var provider = new TranslationProviderFactory(secrets, http).Create(cfg);
         await Assert.ThrowsAsync<TranslationProviderException>(() =>
             provider.TranslateAsync(new TranslationRequest(1, "テスト", null, [], cfg), CancellationToken.None));
     }

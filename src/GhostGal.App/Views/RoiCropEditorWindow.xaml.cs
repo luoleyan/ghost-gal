@@ -38,6 +38,7 @@ public partial class RoiCropEditorWindow : Window
     private NormalizedRect? _dialogueRoi;
     private NormalizedRect? _speakerRoi;
     private bool _isDragging;
+    private bool _dragPreviewValid = true;
     private WpfPoint _dragStartDip;
     private WpfRect _dragPreviewDip = WpfRect.Empty;
     private bool _suppressRadioEvents;
@@ -174,7 +175,7 @@ public partial class RoiCropEditorWindow : Window
             CancelAndClose();
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && _dialogueRoi.HasValue)
+        else if (e.Key == Key.Enter)
         {
             TryCommit();
             e.Handled = true;
@@ -200,6 +201,7 @@ public partial class RoiCropEditorWindow : Window
     private void OnCanvasMouseDown(object sender, WpfMouseButtonEventArgs e)
     {
         _isDragging = true;
+        _dragPreviewValid = false;
         _dragStartDip = ClampToCanvas(e.GetPosition(SelectionCanvas));
         _dragPreviewDip = new WpfRect(_dragStartDip, _dragStartDip);
         SelectionCanvas.CaptureMouse();
@@ -278,6 +280,7 @@ public partial class RoiCropEditorWindow : Window
             _capturedFrameSize,
             minRatio: 0.02);
 
+        _dragPreviewValid = validated.HasValue;
         if (validated.HasValue)
         {
             if (_activeTarget == RoiEditTarget.Speaker)
@@ -345,28 +348,18 @@ public partial class RoiCropEditorWindow : Window
             ? _dragPreviewDip
             : (_speakerRoi.HasValue ? ProjectNormalizedRoiToCanvasDip(_speakerRoi.Value) : WpfRect.Empty);
 
-        if (!dlgDip.IsEmpty && dlgDip.Width >= 2 && dlgDip.Height >= 2)
-        {
-            scrimGeom = new CombinedGeometry(GeometryCombineMode.Exclude, scrimGeom, new RectangleGeometry(dlgDip));
-            PositionBoxAndBadge(
-                DialogueBorder, DialogueBadge, DialogueBadgeText,
-                dlgDip, _dialogueRoi, "对话区",
-                isActive: _activeTarget == RoiEditTarget.Dialogue,
-                w, h);
-        }
-        else
-        {
-            DialogueBorder.Visibility = Visibility.Collapsed;
-            DialogueBadge.Visibility = Visibility.Collapsed;
-        }
-
+        WpfRect spkBadgeRect = WpfRect.Empty;
         if (!spkDip.IsEmpty && spkDip.Width >= 2 && spkDip.Height >= 2)
         {
             scrimGeom = new CombinedGeometry(GeometryCombineMode.Exclude, scrimGeom, new RectangleGeometry(spkDip));
-            PositionBoxAndBadge(
+            bool spkDraggingInvalid = _isDragging && _activeTarget == RoiEditTarget.Speaker && !_dragPreviewValid;
+            spkBadgeRect = PositionBoxAndBadge(
                 SpeakerBorder, SpeakerBadge, SpeakerBadgeText,
-                spkDip, _speakerRoi, "角色名",
+                spkDip, spkDraggingInvalid ? null : _speakerRoi, "角色名",
                 isActive: _activeTarget == RoiEditTarget.Speaker,
+                preferRightAlign: false,
+                avoidRectA: WpfRect.Empty,
+                avoidRectB: WpfRect.Empty,
                 w, h);
         }
         else
@@ -375,10 +368,30 @@ public partial class RoiCropEditorWindow : Window
             SpeakerBadge.Visibility = Visibility.Collapsed;
         }
 
+        if (!dlgDip.IsEmpty && dlgDip.Width >= 2 && dlgDip.Height >= 2)
+        {
+            scrimGeom = new CombinedGeometry(GeometryCombineMode.Exclude, scrimGeom, new RectangleGeometry(dlgDip));
+            bool dlgDraggingInvalid = _isDragging && _activeTarget == RoiEditTarget.Dialogue && !_dragPreviewValid;
+            // Right-align Dialogue badge & actively avoid colliding with SpeakerBorder / SpeakerBadge!
+            PositionBoxAndBadge(
+                DialogueBorder, DialogueBadge, DialogueBadgeText,
+                dlgDip, dlgDraggingInvalid ? null : _dialogueRoi, "对话区",
+                isActive: _activeTarget == RoiEditTarget.Dialogue,
+                preferRightAlign: !spkDip.IsEmpty,
+                avoidRectA: spkDip,
+                avoidRectB: spkBadgeRect,
+                w, h);
+        }
+        else
+        {
+            DialogueBorder.Visibility = Visibility.Collapsed;
+            DialogueBadge.Visibility = Visibility.Collapsed;
+        }
+
         ScrimPath.Data = scrimGeom;
     }
 
-    private void PositionBoxAndBadge(
+    private WpfRect PositionBoxAndBadge(
         Border border,
         Border badge,
         TextBlock badgeText,
@@ -386,6 +399,9 @@ public partial class RoiCropEditorWindow : Window
         NormalizedRect? normalized,
         string label,
         bool isActive,
+        bool preferRightAlign,
+        WpfRect avoidRectA,
+        WpfRect avoidRectB,
         double canvasW,
         double canvasH)
     {
@@ -406,15 +422,35 @@ public partial class RoiCropEditorWindow : Window
         }
         else
         {
-            badgeText.Text = $"{label} (拖拽中)";
+            badgeText.Text = $"{label} (选区过小 < 2%)";
         }
 
         badge.Visibility = Visibility.Visible;
-        double badgeLeft = Math.Clamp(dipRect.Left, 8, Math.Max(8, canvasW - 210));
-        double badgeTop = dipRect.Top >= 28 ? dipRect.Top - 24 : dipRect.Bottom + 6;
-        Canvas.SetLeft(badge, badgeLeft);
-        Canvas.SetTop(badge, Math.Clamp(badgeTop, 8, Math.Max(8, canvasH - 26)));
+        badge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double badgeW = Math.Max(130, badge.DesiredSize.Width);
+        double badgeH = Math.Max(20, badge.DesiredSize.Height);
+
+        double preferredLeft = preferRightAlign
+            ? Math.Clamp(dipRect.Right - badgeW, 8, Math.Max(8, canvasW - badgeW - 8))
+            : Math.Clamp(dipRect.Left, 8, Math.Max(8, canvasW - badgeW - 8));
+        double topAbove = dipRect.Top >= badgeH + 6 ? dipRect.Top - badgeH - 4 : dipRect.Bottom + 4;
+        double candidateTop = Math.Clamp(topAbove, 8, Math.Max(8, canvasH - badgeH - 6));
+
+        var candidate = new WpfRect(preferredLeft, candidateTop, badgeW, badgeH);
+        if (IntersectsNonEmpty(candidate, avoidRectA) || IntersectsNonEmpty(candidate, avoidRectB))
+        {
+            // Fallback: place neatly inside bottom-right of the box or below it so boxes never overlap!
+            double insideBottomTop = Math.Clamp(dipRect.Bottom - badgeH - 4, 8, Math.Max(8, canvasH - badgeH - 6));
+            candidate = new WpfRect(preferredLeft, insideBottomTop, badgeW, badgeH);
+        }
+
+        Canvas.SetLeft(badge, candidate.Left);
+        Canvas.SetTop(badge, candidate.Top);
+        return candidate;
     }
+
+    private static bool IntersectsNonEmpty(WpfRect a, WpfRect b) =>
+        !a.IsEmpty && !b.IsEmpty && a.IntersectsWith(b);
 
     private WpfPoint ClampToCanvas(WpfPoint pt) =>
         new(

@@ -119,12 +119,13 @@
                    FontSize="11.5"
                    TextChanged="OnHistorySearchTextChanged" />
           <TextBlock x:Name="TxtSearchPlaceholder"
-                     Text="筛选 200 条历史（支持角色名/原文/译文空格分词）..."
+                     Text="筛选历史（支持空格分词）..."
                      FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                      FontSize="11"
                      Foreground="{DynamicResource TextMutedBrush}"
                      IsHitTestVisible="False"
                      VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"
                      Margin="9,0,6,0" />
         </Grid>
       </DockPanel>
@@ -137,6 +138,7 @@
                  FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                  FontSize="12"
                  Foreground="{DynamicResource TextMutedBrush}"
+                 TextWrapping="Wrap"
                  Margin="12,12"
                  VerticalAlignment="Top" />
 
@@ -202,21 +204,19 @@
       </ListBox>
     </Grid>
 
-    <!-- Subtle office status footer -->
+    <!-- Subtle office status footer (left OCR/status gets priority; right custom status trims cleanly) -->
     <Border Grid.Row="3"
             Background="{DynamicResource ChromeBarBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}"
             BorderThickness="0,1,0,0"
             Padding="10,4">
-      <DockPanel>
-        <TextBlock x:Name="TxtStatusRight"
-                   DockPanel.Dock="Right"
-                   Text="build: passing · 0 warnings"
-                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                   FontSize="10.5"
-                   Foreground="{DynamicResource TextMutedBrush}"
-                   VerticalAlignment="Center" />
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
         <TextBlock x:Name="TxtStatusLeft"
+                   Grid.Column="0"
                    Text="Ready"
                    FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                    FontSize="10.5"
@@ -224,7 +224,16 @@
                    VerticalAlignment="Center"
                    TextTrimming="CharacterEllipsis"
                    Margin="0,0,10,0" />
-      </DockPanel>
+        <TextBlock x:Name="TxtStatusRight"
+                   Grid.Column="1"
+                   Text="build: passing · 0 warnings"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                   FontSize="10.5"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   MaxWidth="210" />
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

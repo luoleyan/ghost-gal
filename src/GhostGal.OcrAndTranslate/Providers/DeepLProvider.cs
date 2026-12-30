@@ -17,13 +17,17 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
         string trimmed = endpointUrl.Trim();
         if (trimmed.Equals(LegacyOpenAiPlaceholder, StringComparison.OrdinalIgnoreCase)) return false;
 
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return false;
+        if (!(uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ||
+              uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)))
         {
-            if (uri.Host.Equals("api.deepl.com", StringComparison.OrdinalIgnoreCase) ||
-                uri.Host.Equals("api-free.deepl.com", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
+        }
+
+        if (uri.Host.Equals("api.deepl.com", StringComparison.OrdinalIgnoreCase) ||
+            uri.Host.Equals("api-free.deepl.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
         }
 
         return true;
@@ -34,6 +38,16 @@ public sealed class DeepLProvider(HttpClient httpClient, ISecretStore secretStor
         var cfg = request.Config.Normalize();
         string? rawKey = secretStore.GetSecret(TranslationSecretKeys.DeepLApiKey);
         string? apiKey = string.IsNullOrWhiteSpace(rawKey) ? null : rawKey.Trim();
+
+        bool hasExplicitUrl = !string.IsNullOrWhiteSpace(cfg.EndpointUrl) &&
+                              !cfg.EndpointUrl.Equals(LegacyOpenAiPlaceholder, StringComparison.OrdinalIgnoreCase);
+        if (hasExplicitUrl &&
+            (!Uri.TryCreate(cfg.EndpointUrl, UriKind.Absolute, out var explicitUri) ||
+             !(explicitUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ||
+               explicitUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))))
+        {
+            throw new TranslationProviderException($"无效的 DeepL / DeepLX Endpoint URL（仅支持 http/https）：{PathSanitizer.SanitizeText(cfg.EndpointUrl)}");
+        }
 
         bool isCustom = IsCustomEndpoint(cfg.EndpointUrl);
         if (!isCustom && apiKey is null)

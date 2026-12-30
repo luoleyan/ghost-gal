@@ -446,7 +446,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
             {
                 if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && !_peekController.IsPeeking)
                 {
-                    host.Renderer.ExecuteUnderDeviceLock(ctx => _roiSampler.TrySampleFrame(ctx, tex, nowMs));
+                    if (_roiSampler.ShouldSampleAt(nowMs))
+                    {
+                        host.Renderer.ExecuteUnderDeviceLock(ctx => _roiSampler.TrySampleFrame(ctx, tex, nowMs));
+                    }
                 }
                 else
                 {
@@ -691,6 +694,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _host.SetDisplaySurfaceMode(showDisguise: true);
+        _host.DisguiseView.ApplyDisguiseAppearance(
+            _activeProfile.ActiveSkin,
+            _activeProfile.DisguiseFontSize,
+            _activeProfile.DisguiseLineHeight,
+            _activeProfile.CustomDisguiseHeaderTitle,
+            _activeProfile.CustomDisguiseStatusText);
+        _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
         if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
         {
             _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
@@ -710,40 +720,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public void ApplyDialogueRoi(NormalizedRect? roi, bool switchToCroppedStrip = true)
     {
         if (_activeProfile is null) return;
-        _activeProfile = (_activeProfile with { DialogueRoi = roi }).Normalize();
-        TryPersistActiveProfile();
-
-        if (!roi.HasValue)
-        {
-            _pendingModeAfterRoiCrop = null;
-            if (SessionState.CurrentViewMode is OverlayViewMode.CroppedStrip or OverlayViewMode.TextDisguise)
-            {
-                TrySwitchViewMode(OverlayViewMode.FullVisual);
-            }
-            else
-            {
-                _host?.Renderer.SetCropRect(null);
-            }
-        }
-        else if (_pendingModeAfterRoiCrop is { } pendingMode)
-        {
-            _pendingModeAfterRoiCrop = null;
-            TrySwitchViewMode(pendingMode);
-        }
-        else if (switchToCroppedStrip && SessionState.CurrentViewMode == OverlayViewMode.FullVisual)
-        {
-            TrySwitchViewMode(OverlayViewMode.CroppedStrip);
-        }
-        else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
-        {
-            _host?.Renderer.SetCropRect(roi);
-        }
-        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise)
-        {
-            _roiSampler.UpdateRoi(roi.Value, _activeProfile.SpeakerRoi);
-        }
-
-        ProfileChanged?.Invoke(_activeProfile);
+        ApplyDualRoi(roi, _activeProfile.SpeakerRoi, switchToCroppedStrip);
     }
 
     public void ApplySpeakerRoi(NormalizedRect? roi)

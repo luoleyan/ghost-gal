@@ -481,4 +481,67 @@ public sealed class M4DisguiseErgonomicsE2ETests : IDisposable
             Assert.DoesNotContain('\n', view.EffectiveStatusRightText);
         });
     }
+
+    [Fact]
+    public void OverlayChrome_CompactResponsiveWidth_AndExitPeek_SyncsDisguiseChanges()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-peekstyle.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-peekstyle.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-peekstyle.json");
+        using var target = TestDummyHandle.Start(_tempDir, "--dialogue-script --width 800 --height 520", "M4PeekStyle");
+
+        RunOnSta(disp =>
+        {
+            // 1. OverlayChromeControl compacts BtnPicker and TxtWarning cleanly at 460px width.
+            var chrome = new OverlayChromeControl();
+            chrome.UpdateWarning("去黄框已降级: DeniedByUser");
+            var hostWin = new System.Windows.Window
+            {
+                Width = 460,
+                Height = 48,
+                WindowStyle = System.Windows.WindowStyle.None,
+                ShowInTaskbar = false,
+                Content = chrome,
+            };
+            hostWin.Show();
+            PumpDispatcher(disp, 60);
+            var btnPicker = Assert.IsType<System.Windows.Controls.Button>(chrome.FindName("BtnPicker"));
+            var txtWarning = Assert.IsType<System.Windows.Controls.TextBlock>(chrome.FindName("TxtWarning"));
+            Assert.Equal(System.Windows.Visibility.Collapsed, btnPicker.Visibility);
+            Assert.Equal("⚠", txtWarning.Text);
+            hostWin.Close();
+
+            // 2. Updating disguise typography/title while Peeking is reflected immediately upon ExitPeek.
+            using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+            using var coordinator = new AppLifecycleCoordinator(
+                journalPath,
+                new WasapiProcessAudioController(),
+                ShellTaskbarTabController.Instance,
+                profilePath,
+                settingsPath);
+            var cand = new CandidateWindowInfo(
+                target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M4PeekStyle", target.ClassName,
+                TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+
+            Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+            coordinator.ApplyDualRoi(new NormalizedRect(0.06, 0.74, 0.88, 0.20), null, switchToCroppedStrip: false);
+            Assert.True(coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise));
+            Assert.True(coordinator.TogglePeekVisual());
+            Assert.True(coordinator.IsPeekingVisual);
+
+            coordinator.UpdateActiveProfile(p => p with
+            {
+                DisguiseFontSize = 17.0,
+                CustomDisguiseHeaderTitle = "cargo watch -x test",
+            });
+
+            // Exit Peek -> StealthTextView immediately reflects updated appearance!
+            Assert.True(coordinator.TogglePeekVisual());
+            Assert.False(coordinator.IsPeekingVisual);
+            Assert.Equal(17.0, host.DisguiseView.EffectiveFontSize);
+            Assert.Equal("cargo watch -x test", host.DisguiseView.EffectiveHeaderTitle);
+
+            Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+        });
+    }
 }

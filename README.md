@@ -178,11 +178,11 @@ ghost-gal/
 | 指标 | Release 实测 (`v0.3.0` / `M4 v0.4.0`) | 规格预算 | 状态 |
 |---|---|---|---|
 | **Framework-Dependent 单文件 PWS / CPU (`v0.3.0`)** | **`57.87 MB`** / **`0.60%`**（共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
-| **M4 (`v0.4.0`) Release 标定 PWS / CPU** | **`62.46 MB`** / **`0.64%`**（含双 ROI、200 条抽屉与懒加载 ONNX 零常驻） | `45–75 MB` / `< 2%` | 达标 |
+| **M4 (`v0.4.0`) Release 标定 PWS / CPU** | **`62.52 MB`** / **`0.52%`**（纯 WPF 空载 `0.049%`，懒加载 ONNX 零常驻） | `45–75 MB` / `< 2%` | 达标 |
 | **Standalone 自包含单文件 PWS / CPU (`v0.3.0`)** | `139.38 MB`（含私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
 | **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
 | **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
-| **自动化构建、发布与测试 (`M4 v0.4.0`)** | Debug/Release/单文件发布均为 **`0` 警告** · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `43/43` | **`135/135`** | 通过 |
+| **自动化构建、发布与测试 (`M4 v0.4.0`)** | Debug/Release/单文件发布均为 **`0` 警告** · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `44/44` | **`136/136`** | 通过 |
 
 > [!NOTE]
 > **诚实范围声明**：上述指标基于自建测试替身 `GhostGal.TestDummy`、隔离单文件发布校验与实机 Windows 11 WinRT OCR 实测（详见 [M4 验证报告](./docs/superpowers/m4/m4-verification-report.md)、[M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实公网/本地 DeepLX API 调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。

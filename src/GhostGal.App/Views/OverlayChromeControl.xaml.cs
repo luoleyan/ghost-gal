@@ -9,6 +9,8 @@ namespace GhostGal.App.Views;
 
 public partial class OverlayChromeControl : System.Windows.Controls.UserControl
 {
+    private string? _fullWarningText;
+
     public event Action? DragRequested;
     public event Action? CropToggled;
     public event Action? DisguiseToggled;
@@ -35,7 +37,8 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
 
     public void UpdateWarning(string? warning)
     {
-        if (string.IsNullOrWhiteSpace(warning))
+        _fullWarningText = string.IsNullOrWhiteSpace(warning) ? null : warning;
+        if (_fullWarningText is null)
         {
             BadgeWarning.Visibility = Visibility.Collapsed;
             BadgeWarning.Opacity = 0;
@@ -46,8 +49,8 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         {
             bool wasCollapsed = BadgeWarning.Visibility != Visibility.Visible;
             BadgeWarning.Visibility = Visibility.Visible;
-            TxtWarning.Text = warning;
-            BadgeWarning.ToolTip = warning;
+            BadgeWarning.ToolTip = _fullWarningText;
+            ApplyResponsiveChromeLayout();
             if (wasCollapsed)
             {
                 MotionHelper.AnimateDouble(BadgeWarning, OpacityProperty, 1.0, 160, from: 0.0);
@@ -56,6 +59,20 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
             {
                 BadgeWarning.Opacity = 1;
             }
+        }
+    }
+
+    private void OnChromeSizeChanged(object sender, SizeChangedEventArgs e) => ApplyResponsiveChromeLayout();
+
+    private void ApplyResponsiveChromeLayout()
+    {
+        double w = ActualWidth;
+        bool isCompact = w > 0 && w < 540;
+        BtnPicker.Visibility = isCompact ? Visibility.Collapsed : Visibility.Visible;
+        if (_fullWarningText is not null)
+        {
+            TxtWarning.Text = isCompact ? "⚠" : _fullWarningText;
+            TxtWarning.MaxWidth = isCompact ? 24 : (w < 680 ? 84 : 135);
         }
     }
 

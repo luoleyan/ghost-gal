@@ -4,7 +4,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using GhostGal.App.Theming;
+using GhostGal.Core.Diagnostics;
 using GhostGal.Core.Ocr;
 using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
@@ -115,15 +117,25 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
         (string defaultHeader, string defaultStatus) = GetSkinDefaults(skin);
         TxtSkinHeader.Text = _customHeaderTitle ?? defaultHeader;
+        TxtSkinHeader.ToolTip = TxtSkinHeader.Text;
         TxtStatusRight.Text = _customStatusText ?? defaultStatus;
+        TxtStatusRight.ToolTip = TxtStatusRight.Text;
 
         RebuildRows();
+        if (!(_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)))
+        {
+            ScrollToLatestDeferred();
+        }
     }
 
     public void SetTranslationMode(TranslationMode mode)
     {
         _translationMode = mode;
         RebuildRows();
+        if (!(_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)))
+        {
+            ScrollToLatestDeferred();
+        }
     }
 
     public void SetHistoryDrawerOpen(bool open)
@@ -134,7 +146,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         RebuildRows();
         if (!open || string.IsNullOrWhiteSpace(_searchQuery))
         {
-            ScrollToLatest();
+            ScrollToLatestDeferred();
         }
     }
 
@@ -158,6 +170,10 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
         TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(normalized) ? Visibility.Visible : Visibility.Collapsed;
         RebuildRows();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            ScrollToLatestDeferred();
+        }
     }
 
     public string BuildFormattedTranscript(bool includeTimestamps = true)
@@ -199,7 +215,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         bool isActivelySearching = _isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery);
         if (!isActivelySearching)
         {
-            ScrollToLatest();
+            ScrollToLatestDeferred();
             if (isNewLine)
             {
                 MotionHelper.AnimateDouble(DialogueLinesList, OpacityProperty, 1.0, 140, from: 0.55);
@@ -478,6 +494,19 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         }
     }
 
+    private void ScrollToLatestDeferred()
+    {
+        ScrollToLatest();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (DialogueLinesList.Items.Count == 0) return;
+            if (_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)) return;
+            DialogueLinesList.ScrollIntoView(DialogueLinesList.Items[^1]);
+            var sv = FindVisualDescendant<ScrollViewer>(DialogueLinesList);
+            sv?.ScrollToEnd();
+        }));
+    }
+
     private static (string Header, string Status) GetSkinDefaults(DisguiseSkinKind skin) =>
         skin switch
         {
@@ -545,7 +574,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         }
         catch (Exception ex)
         {
-            SetStatusBanner($"导出失败: {ex.Message}", isError: true);
+            SetStatusBanner($"导出失败: {PathSanitizer.SanitizeText(ex.Message)}", isError: true);
         }
     }
 
