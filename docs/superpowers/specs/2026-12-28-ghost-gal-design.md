@@ -249,6 +249,7 @@ GhostGal.sln
 - **M1（核心视觉投影 MVP）**：进程选择器 + 基准引擎附着/收纳 + 预写恢复日志与身份校验恢复 + WGC/D3D11 零拷贝投影 + 置顶守护/穿透/30Hz 光标躲避 + 老板键状态矩阵 + WASAPI 进程静音 + 基础推进/隐身热键。
 - **M2（隐蔽增强与游戏伴侣完整版）**：可选 ROI 裁切编辑器 + `FullVisual`/`CroppedStrip` 切换 + 防录屏开关与状态反馈 + 三套单手热键预设/录键/冲突检测 + 四角瞬移/多屏 + Per-Game Profile（含分模式几何与自定义按键绑定）+（若 Spike 3 通过）实验性 Tier 2 纯键盘回退。
 - **M3（层级 2 OCR + 异步翻译 + 伪装皮肤）**：8Hz ROI 差分采样与稳态防抖 + WinRT OCR + ONNX PP-OCR 模型管理/懒加载/空闲释放 + OpenAI 兼容/DeepL/Ollama 异步翻译管线与多维缓存 + 3 套伪装皮肤 + 本地台词历史 + Peek Visual 闪看点选。
+- **M4（`v0.4.0` 体验深化与加固，2026-12-30）**：同屏角色名+对话区双 ROI 框选、虚拟化 200 条可搜索可导出 `.txt` 历史抽屉、伪装字号/行距与自定义假标题/状态栏、自建 DeepLX/自定义反代支持、DPAPI 损坏取证备份、WinRT 解析语言标签、DXGI 4-bpp 守卫、600ms 翻页快探窗与 0 警告单文件发布（详见 `docs/superpowers/m4/m4-verification-report.md`）。
 
 ### 核心需求验收表（Acceptance Criteria）
 
