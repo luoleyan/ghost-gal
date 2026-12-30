@@ -12,6 +12,7 @@ using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
 using GhostGal.Core.Translation;
 using GhostGal.OcrAndTranslate;
+using GhostGal.OcrAndTranslate.Providers;
 using GhostGal.Platform.Win32;
 using MediaBrush = System.Windows.Media.Brush;
 using WpfButton = System.Windows.Controls.Button;
@@ -45,6 +46,7 @@ public partial class ControlCenterWindow : Window
     private CancellationTokenSource? _onnxDownloadCts;
     private bool _hasUnsavedDuplicateDraft;
     private bool _hasUnsavedTranslationDraft;
+    private bool _hasUnsavedDisguiseTitleDraft;
     private bool _pendingSliderSave;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
@@ -599,12 +601,16 @@ public partial class ControlCenterWindow : Window
         byte normalVal = (byte)Math.Clamp((int)Math.Round(SliderNormalAlpha.Value), 38, 255);
         byte dodgedVal = (byte)Math.Clamp((int)Math.Round(SliderDodgedAlpha.Value), 13, 200);
         float desatVal = (float)Math.Clamp(SliderDesaturation.Value / 100.0, 0.0, 1.0);
+        double fontVal = Math.Clamp(Math.Round(SliderDisguiseFontSize.Value * 2.0) / 2.0, 10.0, 22.0);
+        double lineVal = Math.Clamp(Math.Round(SliderDisguiseLineHeight.Value * 20.0) / 20.0, 1.0, 2.0);
 
         _coordinator.UpdateActiveProfile(p => p with
         {
             NormalAlpha = normalVal,
             DodgedAlpha = dodgedVal,
             DesaturationAmount = desatVal,
+            DisguiseFontSize = fontVal,
+            DisguiseLineHeight = lineVal,
         });
     }
 
@@ -773,6 +779,26 @@ public partial class ControlCenterWindow : Window
         ChkPeekAutoReturn.IsChecked = profile?.PeekAutoReturnOnClick ?? true;
         ChkPeekAutoReturn.IsEnabled = attached;
 
+        SliderDisguiseFontSize.IsEnabled = attached;
+        SliderDisguiseLineHeight.IsEnabled = attached;
+        TxtCustomHeaderTitle.IsEnabled = attached;
+        TxtCustomStatusText.IsEnabled = attached;
+        BtnSaveDisguiseTitles.IsEnabled = attached;
+        BtnResetDisguiseDefaults.IsEnabled = attached;
+
+        if (profile is not null && !_pendingSliderSave)
+        {
+            SliderDisguiseFontSize.Value = profile.DisguiseFontSize;
+            TxtDisguiseFontSizeValue.Text = $"{profile.DisguiseFontSize:F1}px";
+            SliderDisguiseLineHeight.Value = profile.DisguiseLineHeight;
+            TxtDisguiseLineHeightValue.Text = $"{profile.DisguiseLineHeight:F2}×";
+        }
+        if (!_hasUnsavedDisguiseTitleDraft)
+        {
+            TxtCustomHeaderTitle.Text = profile?.CustomDisguiseHeaderTitle ?? string.Empty;
+            TxtCustomStatusText.Text = profile?.CustomDisguiseStatusText ?? string.Empty;
+        }
+
         OcrEnginePreference ocrPref = profile?.OcrEnginePreference ?? OcrEnginePreference.WinRtBuiltIn;
         RadOcrWinRt.IsChecked = ocrPref == OcrEnginePreference.WinRtBuiltIn;
         RadOcrOnnx.IsChecked = ocrPref == OcrEnginePreference.OnnxPpOcr;
@@ -840,7 +866,14 @@ public partial class ControlCenterWindow : Window
         }
 
         bool hasKey = _coordinator.SecretStore.HasSecret(secretKey);
-        TxtSecretStatus.Text = hasKey ? "已加密存储 (Windows DPAPI)" : "未配置密钥";
+        if (provider == TranslationProviderId.DeepL && DeepLProvider.IsCustomEndpoint(TxtEndpointUrl?.Text))
+        {
+            TxtSecretStatus.Text = hasKey ? "已加密存储 (自定义反代可选)" : "可选密钥（自定义 DeepLX/反代可留空）";
+        }
+        else
+        {
+            TxtSecretStatus.Text = hasKey ? "已加密存储 (Windows DPAPI)" : "未配置密钥";
+        }
         PwdApiKey.IsEnabled = true;
         BtnClearApiKey.IsEnabled = hasKey;
     }
@@ -866,6 +899,61 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
         bool autoRet = ChkPeekAutoReturn.IsChecked == true;
         _coordinator.UpdateActiveProfile(p => p with { PeekAutoReturnOnClick = autoRet });
+    }
+
+    private void OnDisguiseFontSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDisguiseFontSizeValue is null) return;
+        double val = Math.Clamp(Math.Round(e.NewValue * 2.0) / 2.0, 10.0, 22.0);
+        TxtDisguiseFontSizeValue.Text = $"{val:F1}px";
+        _coordinator.PreviewDisguiseTypography(fontSize: val);
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void OnDisguiseLineHeightChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDisguiseLineHeightValue is null) return;
+        double val = Math.Clamp(Math.Round(e.NewValue * 20.0) / 20.0, 1.0, 2.0);
+        TxtDisguiseLineHeightValue.Text = $"{val:F2}×";
+        _coordinator.PreviewDisguiseTypography(lineHeight: val);
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void OnCustomDisguiseTitleEdited(object sender, TextChangedEventArgs e)
+    {
+        if (!_suppressControlEvents) _hasUnsavedDisguiseTitleDraft = true;
+    }
+
+    private void OnSaveDisguiseTitlesClick(object sender, RoutedEventArgs e)
+    {
+        if (_coordinator?.ActiveProfile is null) return;
+        _hasUnsavedDisguiseTitleDraft = false;
+        string? header = TxtCustomHeaderTitle.Text;
+        string? status = TxtCustomStatusText.Text;
+        _coordinator.UpdateActiveProfile(p => p with
+        {
+            CustomDisguiseHeaderTitle = header,
+            CustomDisguiseStatusText = status,
+        });
+        TxtFooter.Text = "自定义伪装假标题与状态栏已保存。";
+        RefreshAll();
+    }
+
+    private void OnResetDisguiseDefaultsClick(object sender, RoutedEventArgs e)
+    {
+        if (_coordinator?.ActiveProfile is null) return;
+        _hasUnsavedDisguiseTitleDraft = false;
+        _pendingSliderSave = false;
+        _sliderSaveDebounce.Stop();
+        _coordinator.UpdateActiveProfile(p => p with
+        {
+            DisguiseFontSize = GameProfile.DefaultDisguiseFontSize,
+            DisguiseLineHeight = GameProfile.DefaultDisguiseLineHeight,
+            CustomDisguiseHeaderTitle = null,
+            CustomDisguiseStatusText = null,
+        });
+        TxtFooter.Text = "已恢复当前皮肤默认伪装排版与假标题。";
+        RefreshAll();
     }
 
     private void OnOcrEngineChanged(object sender, RoutedEventArgs e)
@@ -941,7 +1029,14 @@ public partial class ControlCenterWindow : Window
 
     private void OnTranslationFieldEdited(object sender, TextChangedEventArgs e)
     {
-        if (!_suppressControlEvents) _hasUnsavedTranslationDraft = true;
+        if (!_suppressControlEvents)
+        {
+            _hasUnsavedTranslationDraft = true;
+            if (ReferenceEquals(sender, TxtEndpointUrl))
+            {
+                UpdateSecretStatusDisplay(GetSelectedTranslationProvider());
+            }
+        }
     }
 
     private void OnTranslationContextToggleChanged(object sender, RoutedEventArgs e)

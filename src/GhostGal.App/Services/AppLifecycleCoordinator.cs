@@ -550,7 +550,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _host.Renderer.SetCropRect(null);
             _host.SetDisplaySurfaceMode(showDisguise: true);
             EnsureDisguiseEventsWired(_host);
-            _host.DisguiseView.ApplySkin(_activeProfile.ActiveSkin);
+            _host.DisguiseView.ApplyDisguiseAppearance(
+                _activeProfile.ActiveSkin,
+                _activeProfile.DisguiseFontSize,
+                _activeProfile.DisguiseLineHeight,
+                _activeProfile.CustomDisguiseHeaderTitle,
+                _activeProfile.CustomDisguiseStatusText);
             _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
             _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
 
@@ -892,6 +897,24 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
+    public void PreviewDisguiseTypography(double? fontSize = null, double? lineHeight = null)
+    {
+        if (_host is null || _activeProfile is null) return;
+        double effectiveFont = fontSize.HasValue && double.IsFinite(fontSize.Value)
+            ? Math.Clamp(fontSize.Value, 10.0, 22.0)
+            : _activeProfile.DisguiseFontSize;
+        double effectiveLine = lineHeight.HasValue && double.IsFinite(lineHeight.Value)
+            ? Math.Clamp(lineHeight.Value, 1.0, 2.0)
+            : _activeProfile.DisguiseLineHeight;
+
+        _host.DisguiseView.ApplyDisguiseAppearance(
+            _activeProfile.ActiveSkin,
+            effectiveFont,
+            effectiveLine,
+            _activeProfile.CustomDisguiseHeaderTitle,
+            _activeProfile.CustomDisguiseStatusText);
+    }
+
     public void UpdateActiveProfile(Func<GameProfile, GameProfile> mutate)
     {
         if (_activeProfile is null) return;
@@ -909,7 +932,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
         _host?.Renderer.SetDesaturation(next.DesaturationAmount);
         if (_host is not null && _host.IsShowingDisguise)
         {
-            _host.DisguiseView.ApplySkin(next.ActiveSkin);
+            _host.DisguiseView.ApplyDisguiseAppearance(
+                next.ActiveSkin,
+                next.DisguiseFontSize,
+                next.DisguiseLineHeight,
+                next.CustomDisguiseHeaderTitle,
+                next.CustomDisguiseStatusText);
             _host.DisguiseView.SetTranslationMode(next.TranslationMode);
         }
 

@@ -480,7 +480,78 @@
                           Content="Peek 闪看原画面点击分支后 150ms 自动切回文本伪装（关闭则保持原画面便于存档/菜单操作）"
                           Style="{StaticResource GhostToggleSwitchStyle}"
                           Checked="OnPeekAutoReturnChanged"
-                          Unchecked="OnPeekAutoReturnChanged" />
+                          Unchecked="OnPeekAutoReturnChanged"
+                          Margin="0,0,0,12" />
+
+                <!-- Disguise typography sliders -->
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <DockPanel Grid.Column="0">
+                    <TextBlock x:Name="TxtDisguiseFontSizeValue" DockPanel.Dock="Right" Text="12.5px" Width="46" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" FontSize="11.5" />
+                    <TextBlock Text="伪装字号" Width="62" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Slider x:Name="SliderDisguiseFontSize" Minimum="10" Maximum="22" Value="12.5" TickFrequency="0.5" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="0,0,8,0" ValueChanged="OnDisguiseFontSizeChanged" />
+                  </DockPanel>
+                  <DockPanel Grid.Column="2">
+                    <TextBlock x:Name="TxtDisguiseLineHeightValue" DockPanel.Dock="Right" Text="1.35×" Width="42" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" FontSize="11.5" />
+                    <TextBlock Text="行距倍率" Width="62" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Slider x:Name="SliderDisguiseLineHeight" Minimum="1.0" Maximum="2.0" Value="1.35" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="0,0,8,0" ValueChanged="OnDisguiseLineHeightChanged" />
+                  </DockPanel>
+                </Grid>
+
+                <!-- Custom fake header & status text -->
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="74" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="74" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="假标题栏" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <TextBox x:Name="TxtCustomHeaderTitle"
+                           Grid.Column="1"
+                           MaxLength="80"
+                           Background="{DynamicResource SurfaceSubtleBrush}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           CaretBrush="{DynamicResource AccentBrush}"
+                           BorderBrush="{DynamicResource BorderSubtleBrush}"
+                           Padding="8,5"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           ToolTip="留空则使用当前皮肤默认标题（如 dotnet watch / DialoguePipeline.cs）"
+                           TextChanged="OnCustomDisguiseTitleEdited" />
+                  <TextBlock Grid.Column="3" Text="假状态栏" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <TextBox x:Name="TxtCustomStatusText"
+                           Grid.Column="4"
+                           MaxLength="60"
+                           Background="{DynamicResource SurfaceSubtleBrush}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           CaretBrush="{DynamicResource AccentBrush}"
+                           BorderBrush="{DynamicResource BorderSubtleBrush}"
+                           Padding="8,5"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           ToolTip="留空则使用当前皮肤默认右下角状态文本"
+                           TextChanged="OnCustomDisguiseTitleEdited" />
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal">
+                  <Button x:Name="BtnSaveDisguiseTitles"
+                          Content="应用假标题设置"
+                          Style="{StaticResource GhostSecondaryButtonStyle}"
+                          Padding="10,4"
+                          Margin="0,0,6,0"
+                          Click="OnSaveDisguiseTitlesClick" />
+                  <Button x:Name="BtnResetDisguiseDefaults"
+                          Content="恢复皮肤默认排版与标题"
+                          Style="{StaticResource GhostSecondaryButtonStyle}"
+                          Padding="10,4"
+                          Click="OnResetDisguiseDefaultsClick" />
+                </WrapPanel>
               </StackPanel>
             </Border>
 
@@ -604,7 +675,13 @@
                   </Grid.RowDefinitions>
 
                   <TextBlock Grid.Row="0" Grid.Column="0" Text="Endpoint URL" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                  <TextBox x:Name="TxtEndpointUrl" Grid.Row="0" Grid.Column="1" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" Margin="0,0,0,6" TextChanged="OnTranslationFieldEdited" />
+                  <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
+                    <TextBox x:Name="TxtEndpointUrl" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" TextChanged="OnTranslationFieldEdited" />
+                    <TextBlock Text="支持自定义反代与本地 DeepLX（例如 http://127.0.0.1:1188/translate，本地反代可留空密钥）。"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="2,3,0,0" />
+                  </StackPanel>
 
                   <TextBlock Grid.Row="1" Grid.Column="0" Text="Model / 提示词" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                   <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">

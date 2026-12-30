@@ -1,3 +1,4 @@
+using System.Text;
 using GhostGal.App.Hosting;
 using GhostGal.App.Services;
 using GhostGal.App.Theming;
@@ -202,6 +203,137 @@ public sealed class M4DisguiseErgonomicsE2ETests : IDisposable
             Assert.Equal(dlg2, reloaded!.DialogueRoi);
             Assert.Null(reloaded.SpeakerRoi);
 
+            Assert.True(coordinator.DetachAndRestore().JournalDeleted);
+        });
+    }
+
+    [Fact]
+    public void StealthTextView_HistoryDrawer_FiltersAll200Entries_ExportsTranscript_AndAppliesCustomTypographyAndTitles()
+    {
+        RunOnSta(_ =>
+        {
+            var view = new StealthTextView();
+            var entries = Enumerable.Range(1, 200)
+                .Select(i => new DialogueHistoryEntry(
+                    SequenceId: i,
+                    TimestampUtc: DateTimeOffset.UtcNow.AddSeconds(i),
+                    Speaker: i == 1 ? "银花" : "旁白",
+                    OriginalText: i == 1 ? "海辺の約束" : $"普通台词 #{i}",
+                    TranslatedText: i == 1 ? "海边的约定" : $"Translated line #{i}",
+                    FromCache: false,
+                    OcrMs: 4,
+                    TranslateMs: 12,
+                    ErrorNote: null))
+                .ToArray();
+
+            view.SetTranslationMode(TranslationMode.Bilingual);
+            view.UpdateDialogue(entries);
+
+            // Collapsed drawer stays lightweight at latest 40 lines.
+            Assert.False(view.IsHistoryDrawerOpen);
+            Assert.Equal(40, view.RenderedRowCount);
+
+            // Expanded drawer surfaces all 200 entries.
+            view.SetHistoryDrawerOpen(true);
+            Assert.True(view.IsHistoryDrawerOpen);
+            Assert.Equal(200, view.RenderedRowCount);
+
+            // Multi-token search locates entry #1 beyond the latest 40.
+            view.SetSearchQuery("银花 约定");
+            Assert.Equal("银花 约定", view.SearchQuery);
+            Assert.Equal(1, view.RenderedRowCount);
+
+            // Export writes clean UTF-8 filtered transcript.
+            string exportPath = Path.Combine(_tempDir, "history-export.txt");
+            view.ExportTranscriptToFile(exportPath);
+            string exported = File.ReadAllText(exportPath, Encoding.UTF8);
+            Assert.Contains("[银花] 海边的约定", exported);
+            Assert.Contains("海辺の約束", exported);
+            Assert.DoesNotContain("普通台词 #200", exported);
+
+            // Clearing search restores all 200 rows.
+            view.SetSearchQuery("");
+            Assert.Equal(200, view.RenderedRowCount);
+
+            // Custom disguise typography & fake titles apply cleanly and fall back when cleared.
+            view.ApplyDisguiseAppearance(DisguiseSkinKind.Terminal, 16.5, 1.6, "nginx — access.log", "200 OK · 0 errors");
+            Assert.Equal("nginx — access.log", view.EffectiveHeaderTitle);
+            Assert.Equal("200 OK · 0 errors", view.EffectiveStatusRightText);
+            Assert.Equal(16.5, view.EffectiveFontSize);
+            Assert.Equal(1.6, view.EffectiveLineHeightMultiplier);
+
+            view.ApplyDisguiseAppearance(DisguiseSkinKind.Terminal, 12.5, 1.35, null, null);
+            Assert.Contains("dotnet watch", view.EffectiveHeaderTitle);
+            Assert.Contains("0 warnings", view.EffectiveStatusRightText);
+        });
+    }
+
+    [Fact]
+    public void ControlCenter_PersistsDisguiseTypographyAndCustomTitles_AndPreservesUnsavedTitleDraftAcrossRefresh()
+    {
+        string journalPath = Path.Combine(_tempDir, "active-session-cc.json");
+        string profilePath = Path.Combine(_tempDir, "profiles-cc.json");
+        string settingsPath = Path.Combine(_tempDir, "settings-cc.json");
+        using var target = TestDummyHandle.Start(_tempDir, "--dialogue-script --width 800 --height 520", "M4DisguiseCfg");
+
+        RunOnSta(disp =>
+        {
+            using var host = new NativeOverlayWindowHost(x: 160, y: 160, width: 640, height: 420);
+            using var coordinator = new AppLifecycleCoordinator(
+                journalPath,
+                new WasapiProcessAudioController(),
+                ShellTaskbarTabController.Instance,
+                profilePath,
+                settingsPath);
+
+            var cand = new CandidateWindowInfo(
+                target.Hwnd, target.Process.Id, "GhostGal.TestDummy.exe", "M4DisguiseCfg", target.ClassName,
+                TestDummyHandle.ResolveDummyExecutable(), TargetWindowInspector.GetWindowDpi(target.Hwnd), false);
+
+            Assert.True(coordinator.Attach(cand, StowStrategy.ZBottomAndHideTaskbar, host).Succeeded);
+            coordinator.ApplyDualRoi(new NormalizedRect(0.06, 0.74, 0.88, 0.20), null, switchToCroppedStrip: false);
+            Assert.True(coordinator.TrySwitchViewMode(OverlayViewMode.TextDisguise));
+
+            // Live typography preview updates StealthTextView immediately.
+            coordinator.PreviewDisguiseTypography(fontSize: 15.5, lineHeight: 1.5);
+            Assert.Equal(15.5, host.DisguiseView.EffectiveFontSize);
+            Assert.Equal(1.5, host.DisguiseView.EffectiveLineHeightMultiplier);
+
+            // Persisting typography & custom titles updates both disk profile and StealthTextView.
+            coordinator.UpdateActiveProfile(p => p with
+            {
+                DisguiseFontSize = 15.5,
+                DisguiseLineHeight = 1.5,
+                CustomDisguiseHeaderTitle = "tsc --watch (0 errors)",
+                CustomDisguiseStatusText = "TypeScript 5.8 · UTF-8",
+            });
+
+            Assert.Equal("tsc --watch (0 errors)", host.DisguiseView.EffectiveHeaderTitle);
+            Assert.Equal("TypeScript 5.8 · UTF-8", host.DisguiseView.EffectiveStatusRightText);
+
+            var reloaded = new ProfileStore(profilePath).FindMatch(cand.ExePath, cand.ProcessName);
+            Assert.NotNull(reloaded);
+            Assert.Equal(15.5, reloaded!.DisguiseFontSize);
+            Assert.Equal(1.5, reloaded.DisguiseLineHeight);
+            Assert.Equal("tsc --watch (0 errors)", reloaded.CustomDisguiseHeaderTitle);
+            Assert.Equal("TypeScript 5.8 · UTF-8", reloaded.CustomDisguiseStatusText);
+
+            // ControlCenterWindow preserves unsaved fake-title draft across unrelated RefreshAll().
+            var cc = new ControlCenterWindow(coordinator);
+            cc.Show();
+            PumpDispatcher(disp, 80);
+
+            var txtHeader = Assert.IsType<System.Windows.Controls.TextBox>(cc.FindName("TxtCustomHeaderTitle"));
+            var txtStatus = Assert.IsType<System.Windows.Controls.TextBox>(cc.FindName("TxtCustomStatusText"));
+            txtHeader.Text = "draft-header-unsaved";
+            txtStatus.Text = "draft-status-unsaved";
+            cc.RefreshAll();
+            PumpDispatcher(disp, 40);
+            Assert.Equal("draft-header-unsaved", txtHeader.Text);
+            Assert.Equal("draft-status-unsaved", txtStatus.Text);
+
+            cc.Close();
+            PumpDispatcher(disp, 40);
             Assert.True(coordinator.DetachAndRestore().JournalDeleted);
         });
     }
