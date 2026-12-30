@@ -15,16 +15,19 @@ public sealed class RoiDiffDebounceMachine
 {
     private readonly double _changeThreshold;
     private readonly int _debounceMs;
+    private readonly int _fastProbeWindowMs;
 
     private byte[]? _lastSnapshot;
     private long _lastChangeMs;
     private bool _dirty;
-    private bool _fastProbeArmed;
+    private bool _fastProbePendingAnchor;
+    private long _fastProbeUntilMs = long.MinValue;
 
-    public RoiDiffDebounceMachine(double changeThreshold = 0.018, int debounceMs = 200)
+    public RoiDiffDebounceMachine(double changeThreshold = 0.018, int debounceMs = 200, int fastProbeWindowMs = 600)
     {
         _changeThreshold = Math.Clamp(changeThreshold, 0.001, 0.5);
         _debounceMs = Math.Max(0, debounceMs);
+        _fastProbeWindowMs = Math.Clamp(fastProbeWindowMs, 0, 5000);
     }
 
     public static double ComputeGrayscaleL1Diff(ReadOnlySpan<byte> prevGray, ReadOnlySpan<byte> currGray)
@@ -51,24 +54,36 @@ public sealed class RoiDiffDebounceMachine
             return RoiDiffAction.None;
         }
 
+        if (_fastProbePendingAnchor)
+        {
+            _fastProbePendingAnchor = false;
+            _fastProbeUntilMs = nowMs + _fastProbeWindowMs;
+        }
+
         if (_lastSnapshot is null || _lastSnapshot.Length != currGray.Length)
         {
             _lastSnapshot = currGray.ToArray();
             _dirty = true;
             _lastChangeMs = nowMs;
-            _fastProbeArmed = false;
+            _fastProbeUntilMs = long.MinValue;
             return RoiDiffAction.DirtyWaiting;
         }
 
+        bool inFastProbeWindow = _fastProbeUntilMs != long.MinValue && nowMs <= _fastProbeUntilMs;
+        if (_fastProbeUntilMs != long.MinValue && nowMs > _fastProbeUntilMs)
+        {
+            _fastProbeUntilMs = long.MinValue;
+        }
+
         double diff = ComputeGrayscaleL1Diff(_lastSnapshot, currGray);
-        double effectiveThreshold = _fastProbeArmed ? _changeThreshold * 0.5 : _changeThreshold;
-        _fastProbeArmed = false;
+        double effectiveThreshold = inFastProbeWindow ? _changeThreshold * 0.5 : _changeThreshold;
 
         if (diff >= effectiveThreshold)
         {
             currGray.CopyTo(_lastSnapshot);
             _dirty = true;
             _lastChangeMs = nowMs;
+            _fastProbeUntilMs = long.MinValue;
             return RoiDiffAction.DirtyWaiting;
         }
 
@@ -86,13 +101,24 @@ public sealed class RoiDiffDebounceMachine
         return RoiDiffAction.None;
     }
 
-    public void NotifyAdvanceTriggered() => _fastProbeArmed = true;
+    public void NotifyAdvanceTriggered()
+    {
+        _fastProbePendingAnchor = true;
+        _fastProbeUntilMs = long.MinValue;
+    }
+
+    public void NotifyAdvanceTriggered(long nowMs)
+    {
+        _fastProbePendingAnchor = false;
+        _fastProbeUntilMs = nowMs + _fastProbeWindowMs;
+    }
 
     public void Reset()
     {
         _lastSnapshot = null;
         _dirty = false;
         _lastChangeMs = 0;
-        _fastProbeArmed = false;
+        _fastProbePendingAnchor = false;
+        _fastProbeUntilMs = long.MinValue;
     }
 }

@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GhostGal.Core.Diagnostics;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Translation;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -23,10 +25,29 @@ public sealed class DpapiSecretStore : ISecretStore
 
     private readonly string _filePath;
     private readonly object _lock = new();
+    private string? _lastWarning;
+    private (long Length, long LastWriteUtcTicks)? _backedUpCorruptSignature;
+
+    public string? LastWarning
+    {
+        get
+        {
+            lock (_lock) return _lastWarning;
+        }
+    }
 
     public DpapiSecretStore(string filePath)
     {
         _filePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
+    }
+
+    public string? ValidateStoreHealth()
+    {
+        lock (_lock)
+        {
+            _ = LoadMapLocked();
+            return _lastWarning;
+        }
     }
 
     public bool HasSecret(string key)
@@ -78,7 +99,7 @@ public sealed class DpapiSecretStore : ISecretStore
 
         lock (_lock)
         {
-            var map = LoadMapLocked();
+            var map = LoadMapLocked(throwOnIoFailure: true);
             if (string.IsNullOrEmpty(plaintext))
             {
                 if (!map.Remove(normalizedKey)) return;
@@ -98,10 +119,12 @@ public sealed class DpapiSecretStore : ISecretStore
             }
 
             SaveMapAtomicLocked(map);
+            _lastWarning = null;
+            _backedUpCorruptSignature = null;
         }
     }
 
-    private Dictionary<string, string> LoadMapLocked()
+    private Dictionary<string, string> LoadMapLocked(bool throwOnIoFailure = false)
     {
         if (!File.Exists(_filePath))
         {
@@ -114,13 +137,55 @@ public sealed class DpapiSecretStore : ISecretStore
             var doc = JsonSerializer.Deserialize<SecretFileDocument>(json, JsonOptions);
             if (doc is null || doc.SchemaVersion != 1 || doc.CipherBlobs is null)
             {
+                throw new InvalidDataException($"Unsupported secret store schema (version={doc?.SchemaVersion}).");
+            }
+            _lastWarning = null;
+            _backedUpCorruptSignature = null;
+            return new Dictionary<string, string>(doc.CipherBlobs, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            var sig = TryGetFileSignature(_filePath);
+            if (sig.HasValue && _backedUpCorruptSignature == sig)
+            {
+                // Already backed up via Copy fallback while original remains locked on disk; never duplicate backups.
                 return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
-            return new Dictionary<string, string>(doc.CipherBlobs, StringComparer.OrdinalIgnoreCase);
+
+            var backup = CorruptFileBackupHelper.TryBackupCorruptFile(_filePath);
+            if (backup.Succeeded)
+            {
+                _backedUpCorruptSignature = backup.MovedAside ? null : sig;
+                _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏，已备份并重置 ({ex.GetType().Name})。{backup.Note}");
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            _lastWarning = PathSanitizer.SanitizeText($"密钥加密文件损坏且无法创建取证备份 ({ex.GetType().Name})，已拒绝覆盖。");
+            if (throwOnIoFailure && File.Exists(_filePath))
+            {
+                throw new IOException("Refusing to overwrite corrupt secret store because forensic backup failed.", ex);
+            }
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            _lastWarning = PathSanitizer.SanitizeText($"无法读取密钥加密文件 ({ex.GetType().Name})，已跳过覆盖。");
+            if (throwOnIoFailure) throw;
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static (long Length, long LastWriteUtcTicks)? TryGetFileSignature(string filePath)
+    {
+        try
+        {
+            var fi = new FileInfo(filePath);
+            if (!fi.Exists) return null;
+            return (fi.Length, fi.LastWriteTimeUtc.Ticks);
         }
         catch
         {
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return null;
         }
     }
 

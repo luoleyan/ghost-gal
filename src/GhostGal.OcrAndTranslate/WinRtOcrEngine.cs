@@ -57,23 +57,24 @@ public sealed class WinRtOcrEngine : IOcrEngine
         }
 
         WinRtOcr? engine;
+        string? chosenTag = null;
         string? warning = null;
         if (language == OcrLanguage.Auto)
         {
             // Prefer zh-Hans / ja / user profile when Auto is selected for Galgame ADV text.
-            string? preferredTag =
+            chosenTag =
                 installed.FirstOrDefault(t => t.StartsWith("zh-Hans", StringComparison.OrdinalIgnoreCase)) ??
                 installed.FirstOrDefault(t => t.StartsWith("ja", StringComparison.OrdinalIgnoreCase)) ??
                 installed.FirstOrDefault();
 
-            engine = preferredTag is not null
-                ? WinRtOcr.TryCreateFromLanguage(new Language(preferredTag))
+            engine = chosenTag is not null
+                ? WinRtOcr.TryCreateFromLanguage(new Language(chosenTag))
                 : WinRtOcr.TryCreateFromUserProfileLanguages();
         }
         else
         {
-            string? tag = ResolveLanguageTag(language, installed);
-            if (tag is null)
+            chosenTag = ResolveLanguageTag(language, installed);
+            if (chosenTag is null)
             {
                 return new OcrRecognitionResult(
                     false,
@@ -82,13 +83,16 @@ public sealed class WinRtOcrEngine : IOcrEngine
                     Name,
                     $"缺少 {FormatLanguageName(language)} WinRT OCR 语言包：请前往 Windows 设置 → 时间和语言 → 语言和区域 安装，或切换至 ONNX PP-OCR。");
             }
-            engine = WinRtOcr.TryCreateFromLanguage(new Language(tag));
+            engine = WinRtOcr.TryCreateFromLanguage(new Language(chosenTag));
         }
 
         if (engine is null)
         {
             return new OcrRecognitionResult(false, string.Empty, 0, Name, "无法初始化 WinRT OCR 引擎实例。");
         }
+
+        string? resolvedTag = engine.RecognizerLanguage?.LanguageTag;
+        if (string.IsNullOrWhiteSpace(resolvedTag)) resolvedTag = chosenTag;
 
         var sw = Stopwatch.StartNew();
         try
@@ -109,7 +113,7 @@ public sealed class WinRtOcrEngine : IOcrEngine
                 ? string.Join(" ", ocrResult.Lines.Select(l => l.Text))
                 : ocrResult.Text;
 
-            return new OcrRecognitionResult(true, text ?? string.Empty, sw.ElapsedMilliseconds, Name, warning);
+            return new OcrRecognitionResult(true, text ?? string.Empty, sw.ElapsedMilliseconds, Name, warning, resolvedTag);
         }
         catch (OperationCanceledException)
         {

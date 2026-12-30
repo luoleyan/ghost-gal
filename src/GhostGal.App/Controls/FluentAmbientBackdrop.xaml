@@ -4,14 +4,22 @@
              IsHitTestVisible="False"
              ClipToBounds="True">
   <Grid x:Name="BackdropRoot">
-    <!-- Subtle static architectural dot-grid texture (0% CPU, cached once on GPU) -->
-    <Rectangle x:Name="DotGridLayer" Opacity="0.55">
+    <!-- Subtle static architectural micro-dot texture (0% CPU, cached once on GPU) -->
+    <Rectangle x:Name="DotGridLayer" Opacity="0.65">
+      <Rectangle.CacheMode>
+        <BitmapCache EnableClearType="False" SnapsToDevicePixels="True" />
+      </Rectangle.CacheMode>
       <Rectangle.Fill>
-        <DrawingBrush TileMode="Tile" Viewport="0,0,26,26" ViewportUnits="Absolute">
+        <DrawingBrush TileMode="Tile"
+                      Viewport="0,0,26,26"
+                      ViewportUnits="Absolute"
+                      Viewbox="0,0,26,26"
+                      ViewboxUnits="Absolute"
+                      Stretch="None">
           <DrawingBrush.Drawing>
             <GeometryDrawing Brush="{DynamicResource BackdropDotBrush}">
               <GeometryDrawing.Geometry>
-                <EllipseGeometry Center="13,13" RadiusX="0.9" RadiusY="0.9" />
+                <EllipseGeometry Center="13,13" RadiusX="0.95" RadiusY="0.95" />
               </GeometryDrawing.Geometry>
             </GeometryDrawing>
           </DrawingBrush.Drawing>

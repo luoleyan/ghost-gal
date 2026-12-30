@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+### Added
+- **M4 办公伪装体验深化与全链路加固**：
+  - **角色名 + 对话框双 ROI 同屏可视化框选 (`RoiCropEditorWindow` + `ApplyDualRoi`)**：在单次悬浮框选会话中同时显示并镂空青色对话区与翠绿角色名框，支持 `1`/`2` 快速切换编辑目标、基于对话区顶边自动锚定的角色名快捷预设与单独清除角色名 ROI，并原子更新至 `profiles.json` 与活跃的 `RoiDiffSampler`。
+  - **可折叠虚拟化 200 条可搜索历史抽屉 (`StealthTextView` + `DialogueHistorySearchFilter`)**：常态折叠仅渲染最新 40 条保持零负担，点击顶栏 `历史 (N)` 即可基于 `VirtualizingStackPanel` 回收渲染全量 200 条历史，支持跨角色名/原文/译文空格分词实时 AND 筛选（搜索态屏蔽新句自动滚动打断），并提供一键复制全部与导出 UTF-8 `.txt` 文本记录。
+  - **伪装排版与假标题深度定制 (`GameProfile` + `ControlCenterWindow`)**：支持在控制中心实时调节伪装字号（`10–22px`）与行距倍率（`1.0–2.0×`）并防抖持久化，支持自定义伪装顶栏假标题（≤80 字符）与右下角假状态栏（≤60 字符，自动清洗换行/控制字符，留空平滑回退各皮肤默认文本，且具备未保存草稿保护防止被后台刷新覆盖）。
+  - **自建 DeepLX 与自定义反代全面支持**：`TranslationProviderConfig.Normalize()` 改为按 Provider 区分默认地址与模型；`DeepLProvider` 不再限制域名必须含 `deepl`，自动兼容 `/translate` 原生 DeepLX 负载（`data` 响应、允许无密钥）与 `/v2/translate` 兼容反代（`translations[0].text` 响应），并拦截非 HTTP(S) 协议。
+- **M3 遗留 6 项加固与单文件 0 警告发布**：
+  - `DpapiSecretStore` 增加损坏文件单次 `.corrupt.<timestamp>` 取证备份、`ValidateStoreHealth()` 启动告警上报与 I/O 读取失败防覆盖保护。
+  - `OpenAiCompatibleProvider` 构造 `Bearer` 头前自动 `.Trim()` 密钥；`DeepLProvider` 截断超长 HTTP 错误摘要时补齐 `...`；`OllamaProvider` 统一走 `Normalize()`。
+  - `WinRtOcrEngine` 透出实际解析的 `ResolvedLanguageTag`，并在 `StealthTextView` 状态条展示如 `WinRT-OCR [zh-Hans-CN] 5ms`。
+  - `OnnxOcrEngine.ScheduleIdleUnload()` 在 `!IsLoaded` 时直接返回零 Timer；`RoiDiffSampler` 增加 DXGI 4-bpp 格式守卫（跳过 HDR `R16G16B16A16_Float`/`NV12`，兼容 `R8G8B8A8` R/B 互换与格式切换重建）；`RoiDiffDebounceMachine` 将 `AdvanceNext` 快探升级为 `600ms` 时间窗。
+  - 修复 `GhostGal.App.csproj` 单文件发布 `NETSDK1236` 警告（自动启用 `IncludeNativeLibrariesForSelfExtract` 并前置静态库剔除时机），`dotnet publish -p:PublishSingleFile=true` 实现 **0 警告、0 错误**。
+  - 全流程样式/布局/交互/性能走查打磨：修复 `FluentAmbientBackdrop` 微点阵 `Viewbox/Stretch` 拉伸，新增全局细圆角 Fluent `ScrollBar` / 圆形 `Slider` / 圆角 `TextBox`/`PasswordBox` / 无杂边 `TabControl` 与全控件禁用态样式，重构双 ROI 主题自适应 2 行浮条与防重叠角标，实现 `OverlayChromeControl` 460px 窄窗响应与 `StealthTextView` 窄条换行/延迟滚底，并新增 `RoiDiffSampler.ShouldSampleAt` 无锁 8Hz 快路径。
+  - 全量验证：Debug/Release/单文件发布均为 `0` 警告，`136/136` 自动化测试通过（Core `75/75`、OCR/Trans `17/17`、Win32/E2E `44/44`），Release 标定 Private Working Set `62.52 MB`、稳态多核 CPU `0.52%`、纯 WPF 空载 CPU `0.049%`（详见 `docs/superpowers/m4/m4-verification-report.md`）。
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

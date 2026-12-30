@@ -13,11 +13,12 @@ public sealed class OpenAiCompatibleProvider(HttpClient httpClient, ISecretStore
     public async Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct)
     {
         var cfg = request.Config.Normalize();
-        string? apiKey = secretStore.GetSecret(TranslationSecretKeys.OpenAiApiKey);
-        if (string.IsNullOrWhiteSpace(apiKey))
+        string? rawKey = secretStore.GetSecret(TranslationSecretKeys.OpenAiApiKey);
+        if (string.IsNullOrWhiteSpace(rawKey))
         {
             throw new TranslationProviderException("未配置 OpenAI 兼容 API Key（请在控制中心 → OCR 与翻译 中填写）。");
         }
+        string apiKey = rawKey.Trim();
 
         string systemPrompt = $"You are a concise Galgame visual novel translator ({cfg.PromptVersion}). " +
                               $"Translate the latest dialogue line naturally from {cfg.SourceLang} to {cfg.TargetLang}. " +
@@ -54,7 +55,7 @@ public sealed class OpenAiCompatibleProvider(HttpClient httpClient, ISecretStore
             string respText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                string safeSnippet = PathSanitizer.ScrubSecret(Truncate(respText, 140), apiKey);
+                string safeSnippet = Truncate(PathSanitizer.ScrubSecret(respText, apiKey), 140);
                 throw new TranslationProviderException($"OpenAI 接口返回 HTTP {(int)resp.StatusCode}：{safeSnippet}");
             }
 

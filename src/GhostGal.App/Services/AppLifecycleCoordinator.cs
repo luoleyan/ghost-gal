@@ -168,6 +168,16 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _warnings.Set("profile", profileWarn);
         }
 
+        if (_secretStore is DpapiSecretStore dpapiStore)
+        {
+            string? secretWarn = dpapiStore.ValidateStoreHealth();
+            if (!string.IsNullOrWhiteSpace(secretWarn))
+            {
+                Log.Add("Warn", secretWarn);
+                _warnings.Set("secrets", secretWarn);
+            }
+        }
+
         _translationFactory = new TranslationProviderFactory(_secretStore);
         _hasTranslationOverride = translationBackendOverride is not null;
         var initialBackend = translationBackendOverride ?? _translationFactory.Create(_currentSettings.EffectiveTranslationConfig);
@@ -230,6 +240,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             _translationCoordinator.UpdateBackend(_translationFactory.Create(normalized));
         }
+        if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
+        {
+            ClearWarning("secrets");
+        }
         SettingsChanged?.Invoke(_currentSettings);
     }
 
@@ -241,6 +255,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (!_hasTranslationOverride && _currentSettings.EffectiveTranslationConfig.Provider == provider)
         {
             _translationCoordinator.UpdateBackend(_translationFactory.Create(_currentSettings.EffectiveTranslationConfig));
+        }
+        if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
+        {
+            ClearWarning("secrets");
         }
         Log.Add("Info", $"Cleared DPAPI secret for translation provider {provider}.");
     }
@@ -390,7 +408,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             DetachAndRestore();
             Interlocked.Increment(ref _lifecycleEpoch);
-            _warnings.ClearAll();
+            ClearSessionWarnings();
             _host = host;
             WireHostEvents(host);
 
@@ -428,7 +446,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
             {
                 if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && !_peekController.IsPeeking)
                 {
-                    host.Renderer.ExecuteUnderDeviceLock(ctx => _roiSampler.TrySampleFrame(ctx, tex, nowMs));
+                    if (_roiSampler.ShouldSampleAt(nowMs))
+                    {
+                        host.Renderer.ExecuteUnderDeviceLock(ctx => _roiSampler.TrySampleFrame(ctx, tex, nowMs));
+                    }
                 }
                 else
                 {
@@ -540,7 +561,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _host.Renderer.SetCropRect(null);
             _host.SetDisplaySurfaceMode(showDisguise: true);
             EnsureDisguiseEventsWired(_host);
-            _host.DisguiseView.ApplySkin(_activeProfile.ActiveSkin);
+            _host.DisguiseView.ApplyDisguiseAppearance(
+                _activeProfile.ActiveSkin,
+                _activeProfile.DisguiseFontSize,
+                _activeProfile.DisguiseLineHeight,
+                _activeProfile.CustomDisguiseHeaderTitle,
+                _activeProfile.CustomDisguiseStatusText);
             _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
             _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
 
@@ -668,6 +694,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _host.SetDisplaySurfaceMode(showDisguise: true);
+        _host.DisguiseView.ApplyDisguiseAppearance(
+            _activeProfile.ActiveSkin,
+            _activeProfile.DisguiseFontSize,
+            _activeProfile.DisguiseLineHeight,
+            _activeProfile.CustomDisguiseHeaderTitle,
+            _activeProfile.CustomDisguiseStatusText);
+        _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
         if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
         {
             _host.SetBounds(ClampBoundsToActiveMonitors(savedDisguise));
@@ -687,10 +720,26 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public void ApplyDialogueRoi(NormalizedRect? roi, bool switchToCroppedStrip = true)
     {
         if (_activeProfile is null) return;
-        _activeProfile = (_activeProfile with { DialogueRoi = roi }).Normalize();
+        ApplyDualRoi(roi, _activeProfile.SpeakerRoi, switchToCroppedStrip);
+    }
+
+    public void ApplySpeakerRoi(NormalizedRect? roi)
+    {
+        if (_activeProfile is null) return;
+        ApplyDualRoi(_activeProfile.DialogueRoi, roi, switchToCroppedStrip: false);
+    }
+
+    public void ApplyDualRoi(NormalizedRect? dialogueRoi, NormalizedRect? speakerRoi, bool switchToCroppedStrip = true)
+    {
+        if (_activeProfile is null) return;
+        _activeProfile = (_activeProfile with
+        {
+            DialogueRoi = dialogueRoi,
+            SpeakerRoi = speakerRoi,
+        }).Normalize();
         TryPersistActiveProfile();
 
-        if (!roi.HasValue)
+        if (!dialogueRoi.HasValue)
         {
             _pendingModeAfterRoiCrop = null;
             if (SessionState.CurrentViewMode is OverlayViewMode.CroppedStrip or OverlayViewMode.TextDisguise)
@@ -713,25 +762,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
         else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
         {
-            _host?.Renderer.SetCropRect(roi);
+            _host?.Renderer.SetCropRect(dialogueRoi);
         }
-        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise)
+        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _roiSampler.IsActive)
         {
-            _roiSampler.UpdateRoi(roi.Value, _activeProfile.SpeakerRoi);
+            _roiSampler.UpdateRoi(dialogueRoi.Value, speakerRoi);
         }
 
-        ProfileChanged?.Invoke(_activeProfile);
-    }
-
-    public void ApplySpeakerRoi(NormalizedRect? roi)
-    {
-        if (_activeProfile is null) return;
-        _activeProfile = (_activeProfile with { SpeakerRoi = roi }).Normalize();
-        TryPersistActiveProfile();
-        if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _activeProfile.DialogueRoi.HasValue)
-        {
-            _roiSampler.UpdateRoi(_activeProfile.DialogueRoi.Value, roi);
-        }
         ProfileChanged?.Invoke(_activeProfile);
     }
 
@@ -740,6 +777,13 @@ public sealed class AppLifecycleCoordinator : IDisposable
         if (_host is null || _activeProfile is null || SessionState.RunState != OverlayRunState.AttachedActive)
         {
             return null;
+        }
+
+        // If PeekVisual is active, exit it cleanly first so TextDisguise bounds are captured
+        // and EndRoiEditOverlay never leaves _peekController.IsPeeking stuck true.
+        if (_peekController.IsPeeking)
+        {
+            ExitPeekToTextDisguise();
         }
 
         var priorMode = SessionState.CurrentViewMode;
@@ -845,6 +889,24 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
     }
 
+    public void PreviewDisguiseTypography(double? fontSize = null, double? lineHeight = null)
+    {
+        if (_host is null || _activeProfile is null) return;
+        double effectiveFont = fontSize.HasValue && double.IsFinite(fontSize.Value)
+            ? Math.Clamp(fontSize.Value, 10.0, 22.0)
+            : _activeProfile.DisguiseFontSize;
+        double effectiveLine = lineHeight.HasValue && double.IsFinite(lineHeight.Value)
+            ? Math.Clamp(lineHeight.Value, 1.0, 2.0)
+            : _activeProfile.DisguiseLineHeight;
+
+        _host.DisguiseView.ApplyDisguiseAppearance(
+            _activeProfile.ActiveSkin,
+            effectiveFont,
+            effectiveLine,
+            _activeProfile.CustomDisguiseHeaderTitle,
+            _activeProfile.CustomDisguiseStatusText);
+    }
+
     public void UpdateActiveProfile(Func<GameProfile, GameProfile> mutate)
     {
         if (_activeProfile is null) return;
@@ -862,7 +924,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
         _host?.Renderer.SetDesaturation(next.DesaturationAmount);
         if (_host is not null && _host.IsShowingDisguise)
         {
-            _host.DisguiseView.ApplySkin(next.ActiveSkin);
+            _host.DisguiseView.ApplyDisguiseAppearance(
+                next.ActiveSkin,
+                next.DisguiseFontSize,
+                next.DisguiseLineHeight,
+                next.CustomDisguiseHeaderTitle,
+                next.CustomDisguiseStatusText);
             _host.DisguiseView.SetTranslationMode(next.TranslationMode);
         }
 
@@ -978,6 +1045,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 translateMs: 0,
                 errorNote: null);
 
+            string engineBadge = string.IsNullOrWhiteSpace(dlgRes.ResolvedLanguageTag)
+                ? dlgRes.EngineName
+                : $"{dlgRes.EngineName} [{dlgRes.ResolvedLanguageTag}]";
+
             _ = _dispatcher.BeginInvoke(() =>
             {
                 if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
@@ -987,8 +1058,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
                     _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
                     _host.DisguiseView.SetStatusBanner(
                         shouldTranslate
-                            ? $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms · 翻译中..."
-                            : $"{dlgRes.EngineName} {dlgRes.ElapsedMs}ms");
+                            ? $"{engineBadge} {dlgRes.ElapsedMs}ms · 翻译中..."
+                            : $"{engineBadge} {dlgRes.ElapsedMs}ms");
                 }
                 DialogueUpdated?.Invoke(entry);
             });
@@ -1392,8 +1463,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _activeProfile = null;
             _preBossState = null;
             _lastHotkeyResults = [];
-            _warnings.ClearAll();
-            PublishWarnings(); // M2 minor #6: notify WarningChanged subscribers with null on detach.
+            ClearSessionWarnings();
+            PublishWarnings(); // M2 minor #6: notify WarningChanged subscribers on detach while preserving startup store warnings.
             SessionState.MarkDetached();
             try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
             try { ProfileChanged?.Invoke(null); } catch { }
@@ -1405,6 +1476,19 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         return report;
+    }
+
+    private void ClearSessionWarnings()
+    {
+        _warnings.Clear("stow");
+        _warnings.Clear("borderless");
+        _warnings.Clear("hotkey");
+        _warnings.Clear("wda");
+        _warnings.Clear("ocr");
+        _warnings.Clear("topmost");
+        _warnings.Clear("unboss");
+        _warnings.Clear("keep-in-place");
+        _warnings.Clear("uipi");
     }
 
     private void ApplyExcludeFromCaptureLocked(bool exclude)

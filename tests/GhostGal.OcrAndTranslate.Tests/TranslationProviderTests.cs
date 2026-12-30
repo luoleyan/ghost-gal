@@ -170,6 +170,204 @@ public sealed class TranslationProviderTests
             slowProvider.TranslateAsync(new TranslationRequest(2, "遅いテスト", null, [], cfg), cts.Token));
     }
 
+    [Fact]
+    public async Task DeepLProvider_HonorsCustomDeepLxEndpointWithoutApiKey_AndParsesDataField()
+    {
+        Uri? capturedUri = null;
+        string? capturedBody = null;
+        bool hadAuthHeader = false;
+        using var http = new HttpClient(new StubHttpHandler(async (req, ct) =>
+        {
+            capturedUri = req.RequestUri;
+            hadAuthHeader = req.Headers.Contains("Authorization");
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"code":200,"data":"早上好，前辈。"}""", Encoding.UTF8, "application/json"),
+            };
+        }));
+
+        var cfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.DeepL,
+            EndpointUrl = "http://127.0.0.1:1188/translate",
+            SourceLang = "ja",
+            TargetLang = "zh-CN",
+        };
+
+        var provider = new TranslationProviderFactory(new InMemorySecretStore(), http).Create(cfg);
+        string res = await provider.TranslateAsync(new TranslationRequest(1, "おはよう、先輩。", null, [], cfg), CancellationToken.None);
+        Assert.Equal("早上好，前辈。", res);
+        Assert.Equal("http://127.0.0.1:1188/translate", capturedUri?.ToString());
+        Assert.False(hadAuthHeader);
+        Assert.Contains("\"text\":\"おはよう、先輩。\"", capturedBody!);
+    }
+
+    [Fact]
+    public async Task DeepLProvider_HonorsCustomReverseProxyV2WithoutDeepLInHostname_AndTruncatesLongErrorsWithEllipsis()
+    {
+        const string key = "proxy-secret-98765";
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.DeepLApiKey, $"  {key}  ");
+
+        Uri? capturedUri = null;
+        string? capturedAuth = null;
+        string? capturedBody = null;
+        using var okHttp = new HttpClient(new StubHttpHandler(async (req, ct) =>
+        {
+            capturedUri = req.RequestUri;
+            capturedAuth = req.Headers.TryGetValues("Authorization", out var vals) ? string.Join(",", vals) : null;
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"translations":[{"text":"反代译文"}]}""", Encoding.UTF8, "application/json"),
+            };
+        }));
+
+        var cfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.DeepL,
+            EndpointUrl = "https://proxy.example.test/v2/translate",
+        };
+
+        Assert.True(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint(cfg.EndpointUrl));
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint("https://api-free.deepl.com/v2/translate"));
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint(""));
+
+        var provider = new TranslationProviderFactory(secrets, okHttp).Create(cfg);
+        string res = await provider.TranslateAsync(new TranslationRequest(1, "テスト", null, [], cfg), CancellationToken.None);
+        Assert.Equal("反代译文", res);
+        Assert.Equal("https://proxy.example.test/v2/translate", capturedUri?.ToString());
+        Assert.Equal($"DeepL-Auth-Key {key}", capturedAuth);
+        Assert.Contains("\"text\":[\"テスト\"]", capturedBody!);
+
+        string longErr = $"Upstream failure for {key}: " + new string('E', 220);
+        using var errHttp = new HttpClient(new StubHttpHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent(longErr, Encoding.UTF8, "text/plain"),
+            })));
+
+        var ex = await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            new TranslationProviderFactory(secrets, errHttp).Create(cfg)
+                .TranslateAsync(new TranslationRequest(2, "テスト", null, [], cfg), CancellationToken.None));
+        Assert.DoesNotContain(key, ex.Message, StringComparison.Ordinal);
+        Assert.EndsWith("...", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DeepLProvider_RejectsNonHttpSchemeCleanly()
+    {
+        var cfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.DeepL,
+            EndpointUrl = "file:///C:/Windows/System32/drivers/etc/hosts",
+        };
+
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint(cfg.EndpointUrl));
+        Assert.False(GhostGal.OcrAndTranslate.Providers.DeepLProvider.IsCustomEndpoint("not-a-valid-url"));
+
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.DeepLApiKey, "valid-key:fx");
+        using var http = new HttpClient(new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))));
+        var provider = new TranslationProviderFactory(secrets, http).Create(cfg);
+        await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            provider.TranslateAsync(new TranslationRequest(1, "テスト", null, [], cfg), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task OpenAiCompatibleProvider_TrimsWhitespaceInStoredApiKey()
+    {
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.OpenAiApiKey, "  sk-trimmed-123 \r\n");
+
+        string? capturedAuth = null;
+        using var http = new HttpClient(new StubHttpHandler((req, _) =>
+        {
+            capturedAuth = req.Headers.Authorization?.ToString();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"choices":[{"message":{"content":"已修剪密钥"}}]}""", Encoding.UTF8, "application/json"),
+            });
+        }));
+
+        var cfg = TranslationProviderConfig.CreateDefault() with { Provider = TranslationProviderId.OpenAiCompatible };
+        string res = await new TranslationProviderFactory(secrets, http).Create(cfg)
+            .TranslateAsync(new TranslationRequest(1, "テスト", null, [], cfg), CancellationToken.None);
+        Assert.Equal("已修剪密钥", res);
+        Assert.Equal("Bearer sk-trimmed-123", capturedAuth);
+    }
+
+    [Fact]
+    public async Task OllamaProvider_NormalizesBlankEndpointAndModelToLocalDefaults()
+    {
+        Uri? capturedUri = null;
+        string? capturedBody = null;
+        using var http = new HttpClient(new StubHttpHandler(async (req, ct) =>
+        {
+            capturedUri = req.RequestUri;
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"message":{"role":"assistant","content":"默认本地译文"}}""", Encoding.UTF8, "application/json"),
+            };
+        }));
+
+        var cfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.Ollama,
+            EndpointUrl = "  ",
+            ModelId = "",
+        };
+
+        string res = await new TranslationProviderFactory(new InMemorySecretStore(), http).Create(cfg)
+            .TranslateAsync(new TranslationRequest(1, "テスト", null, [], cfg), CancellationToken.None);
+        Assert.Equal("默认本地译文", res);
+        Assert.Equal("http://127.0.0.1:11434/api/chat", capturedUri?.ToString());
+        Assert.Contains("\"model\":\"qwen2.5:7b\"", capturedBody!);
+    }
+
+    [Fact]
+    public async Task Providers_ScrubSecretBeforeTruncatingLongHttpErrorBody_EvenWhenSecretStraddlesChar140()
+    {
+        const string secret = "sk-boundary-secret-9876543210";
+        string bodyWithBoundarySecret = new string('X', 128) + secret + new string('Y', 80);
+
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(TranslationSecretKeys.DeepLApiKey, secret);
+        secrets.SetSecret(TranslationSecretKeys.OpenAiApiKey, secret);
+
+        using var errHttp = new HttpClient(new StubHttpHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent(bodyWithBoundarySecret, Encoding.UTF8, "text/plain"),
+            })));
+
+        var deeplCfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.DeepL,
+            EndpointUrl = "https://proxy.example.test/v2/translate",
+        };
+        var deeplEx = await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            new TranslationProviderFactory(secrets, errHttp).Create(deeplCfg)
+                .TranslateAsync(new TranslationRequest(1, "テスト", null, [], deeplCfg), CancellationToken.None));
+        Assert.DoesNotContain("sk-boundary", deeplEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("9876543210", deeplEx.Message, StringComparison.Ordinal);
+        Assert.EndsWith("...", deeplEx.Message, StringComparison.Ordinal);
+
+        var openAiCfg = TranslationProviderConfig.CreateDefault() with
+        {
+            Provider = TranslationProviderId.OpenAiCompatible,
+            EndpointUrl = "https://api.example.test/v1/chat/completions",
+        };
+        var openAiEx = await Assert.ThrowsAsync<TranslationProviderException>(() =>
+            new TranslationProviderFactory(secrets, errHttp).Create(openAiCfg)
+                .TranslateAsync(new TranslationRequest(2, "テスト", null, [], openAiCfg), CancellationToken.None));
+        Assert.DoesNotContain("sk-boundary", openAiEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("9876543210", openAiEx.Message, StringComparison.Ordinal);
+        Assert.EndsWith("...", openAiEx.Message, StringComparison.Ordinal);
+    }
+
     private sealed class InMemorySecretStore : ISecretStore
     {
         private readonly Dictionary<string, string> _map = new(StringComparer.OrdinalIgnoreCase);

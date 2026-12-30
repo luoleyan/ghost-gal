@@ -27,6 +27,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IDisposable
 
     public string Name => "ONNX-PP-OCR";
     public bool IsLoaded { get { lock (_lock) return _detSession is not null && _recSession is not null; } }
+    public bool IsIdleUnloadScheduled { get { lock (_lock) return _idleTimer is not null; } }
 
     public OnnxOcrEngine(OnnxModelManager modelManager, TimeSpan? idleUnloadDelay = null)
     {
@@ -41,7 +42,7 @@ public sealed class OnnxOcrEngine : IOcrEngine, IDisposable
     {
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed || (_detSession is null && _recSession is null)) return;
             _idleTimer?.Dispose();
             _idleTimer = new Timer(_ => UnloadNow(), null, _idleUnloadDelay, Timeout.InfiniteTimeSpan);
         }

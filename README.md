@@ -49,14 +49,14 @@
       无 <code>CS_OWNDC</code>、无 WPF <code>AllowsTransparency</code> 的原生 <code>WS_EX_LAYERED</code> 分层宿主；配备「灵境幻窗」8 档超采样图标与 4 态动态托盘图标，自动同步 Windows 深浅主题、强调色与 Windows 11 Mica，采用纯事件驱动 GPU 缓存极光背景与微动效（静止 0% CPU，遵循系统减弱动态效果设置）。
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 零回读投影与局部对话裁切</h3>
-      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>ROI 裁切编辑器</strong>（<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；框架依赖单文件实测 Private Working Set <code>57.87 MB</code>、稳态多核 CPU <code>0.60%</code>。
+      <h3>⚡ WGC + D3D11 零回读投影与双 ROI 框选</h3>
+      优先使用 <code>DirectComposition</code> 合成（自动降级 <code>FlipDiscard</code>），内置零回读 <strong>双 ROI 裁切编辑器</strong>（同屏同时框选青色对话区 + 翠绿角色名框、<code>FullVisual</code> ↔ <code>CroppedStrip</code> 独立几何记忆）与 2-ALU GPU 低饱和度滤镜；Release 实测 Private Working Set <code>62.46 MB</code>、稳态多核 CPU <code>0.64%</code>。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🕵️ 8Hz 差分 OCR、异步翻译与三套办公伪装皮肤</h3>
-      仅在 <code>TextDisguise</code> 启用局部 8Hz ROI 差分与 200ms 去抖；内置 Windows <strong>WinRT OCR</strong>（50 样本 P95 <code>8 ms</code>）与按需懒加载 <strong>ONNX PP-OCR</strong>（切离 60 秒自动卸载）；支持 <code>OriginalOnly</code> / OpenAI 兼容 / DeepL / Ollama 异步翻译（DPAPI 加密密钥 + 7 维缓存）与终端日志 / 代码注释 / 极简阅读三套皮肤。
+      <h3>🕵️ 8Hz 差分 OCR、DeepLX 反代与 200 条可搜索伪装抽屉</h3>
+      仅在 <code>TextDisguise</code> 启用局部 8Hz ROI 差分与 600ms 翻页快探窗；内置 Windows <strong>WinRT OCR</strong>（状态栏透出解析语言标签，P95 <code>8 ms</code>）与按需懒加载 <strong>ONNX PP-OCR</strong>；支持 <code>OriginalOnly</code> / OpenAI 兼容 / DeepL / 本地 <strong>DeepLX 反代</strong> / Ollama 异步翻译（DPAPI 加密密钥含损坏取证备份 + 7 维缓存），提供 3 套可定制字号/行距/假标题的伪装皮肤与可折叠 200 条可搜索、可导出 <code>.txt</code> 历史抽屉。
     </td>
     <td width="50%" valign="top">
       <h3>👀 Peek Visual 闪看选分支 &amp; 老板键全链路联动</h3>
@@ -175,17 +175,17 @@ ghost-gal/
 
 ## 实测性能与诚实边界
 
-| 指标 | Release 实测 (`v0.3.0`) | 规格预算 | 状态 |
+| 指标 | Release 实测 (`v0.3.0` / `M4 v0.4.0`) | 规格预算 | 状态 |
 |---|---|---|---|
-| **Framework-Dependent 单文件 PWS / CPU** | **`57.87 MB`** / **`0.60%`**（共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
-| **标准 Release 目录构建 PWS / CPU** | **`66.34 MB`** / **`0.84%`**（懒加载 ONNX 零常驻开销） | `45–75 MB` / `< 2%` | 达标 |
-| **Standalone 自包含单文件 PWS / CPU** | `139.38 MB`（含私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
+| **Framework-Dependent 单文件 PWS / CPU (`v0.3.0`)** | **`57.87 MB`** / **`0.60%`**（共享系统 `.NET 10`） | `45–75 MB` / `< 2%` | 达标 |
+| **M4 (`v0.4.0`) Release 标定 PWS / CPU** | **`62.52 MB`** / **`0.52%`**（纯 WPF 空载 `0.049%`，懒加载 ONNX 零常驻） | `45–75 MB` / `< 2%` | 达标 |
+| **Standalone 自包含单文件 PWS / CPU (`v0.3.0`)** | `139.38 MB`（含私有映射 `.NET 10` 运行时）/ **`0.81%`** | 免运行库开箱即用 | 通过 |
 | **WinRT OCR 延迟（50 样本实测）** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | 远优达标 |
 | **Layer 1 GPU 回读 / 静止 2.5s 额外 OCR 触发** | `0` 次回读 / `0` 次误触发 | `0` / `0` | 通过 |
-| **自动化构建与测试** | Debug & Release `0` 警告 · Core `69/69` · OCR/Trans `9/9` · Win32/E2E `33/33` | `111/111` | 通过 |
+| **自动化构建、发布与测试 (`M4 v0.4.0`)** | Debug/Release/单文件发布均为 **`0` 警告** · Core `75/75` · OCR/Trans `17/17` · Win32/E2E `44/44` | **`136/136`** | 通过 |
 
 > [!NOTE]
-> **诚实范围声明**：上述 `v0.3.0` 指标基于自建测试替身 `GhostGal.TestDummy`、空白隔离目录单文件冒烟与实机 Windows 11 WinRT OCR 实测（详见 [M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实云端 API 付费调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
+> **诚实范围声明**：上述指标基于自建测试替身 `GhostGal.TestDummy`、隔离单文件发布校验与实机 Windows 11 WinRT OCR 实测（详见 [M4 验证报告](./docs/superpowers/m4/m4-verification-report.md)、[M3 验证报告](./docs/superpowers/m3/m3-verification-report.md)、[M2 验证报告](./docs/superpowers/m2/m2-verification-report.md) 与 [M1 真机测试报告](./docs/superpowers/m1/m1-real-game-verification-report.md)）。真实商业 Galgame 花体字/描边生肉 OCR 识别率、下载外部 ONNX 权重后的推理内存曲线、真实公网/本地 DeepLX API 调用、连续 10 分钟真机稳定性、WGC 去黄框肉眼效果、`WDA_EXCLUDEFROMCAPTURE` 及物理多屏验证仍保留为交互验收项（`NotExecuted`）。
 
 ---
 
@@ -220,6 +220,7 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 | **M2: Crop, Profiles & Ergonomics** | **已合入 `main` (PR #2)** | 零回读 ROI 裁切编辑器、`FullVisual`/`CroppedStrip` 独立几何切换、GPU 低饱和度滤镜、Fluent 控制中心、三套热键预设+录键与冲突高亮、四角瞬移/多屏/边缘吸附、按游戏 Profile 与 4 套引擎按键模板 |
 | **M3: Text Disguise OCR & Translation** | **已合入 `main` (PR #3)** | 隔离的 8Hz ROI 差分采样、横排中/日 WinRT & 懒加载 ONNX PP-OCR、DPAPI 加密密钥与 4 后端异步翻译（7 维上下文缓存）、终端/代码/极简文档三套伪装皮肤、Peek Visual 闪看与 150ms 自动切回 |
 | **v0.3.0 品牌视觉与单文件发布** | **已发布 ([Release v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | 「灵境幻窗」多分辨率应用图标与 4 态托盘图标、零常驻开销 Fluent 极光背景/微动效、内嵌 HLSL 单文件自包含与框架依赖发布包 |
+| **M4 (`v0.4.0`): 伪装体验深化与加固** | **开发验收完成（待合入）** | 同屏角色名+对话区双 ROI 框选、200 条可搜索可导出 `.txt` 历史抽屉、伪装字号/行距与自定义假标题/状态栏、DeepLX 自定义反代、DPAPI 损坏取证备份、WinRT 语言标签、DXGI 4-bpp 守卫、600ms 翻页快探窗与 0 警告单文件发布 |
 
 ---
 

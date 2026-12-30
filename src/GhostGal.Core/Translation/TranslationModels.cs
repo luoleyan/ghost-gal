@@ -34,17 +34,32 @@ public sealed record TranslationProviderConfig(
             UseContext: true,
             TimeoutMs: 8000);
 
-    public TranslationProviderConfig Normalize() =>
-        this with
+    public TranslationProviderConfig Normalize()
+    {
+        string defaultEndpoint = Provider switch
         {
-            EndpointUrl = string.IsNullOrWhiteSpace(EndpointUrl) ? "https://api.openai.com/v1/chat/completions" : EndpointUrl.Trim(),
-            ModelId = string.IsNullOrWhiteSpace(ModelId) ? "gpt-4o-mini" : ModelId.Trim(),
+            TranslationProviderId.DeepL => string.Empty,
+            TranslationProviderId.Ollama => "http://127.0.0.1:11434/api/chat",
+            _ => "https://api.openai.com/v1/chat/completions",
+        };
+        string defaultModel = Provider switch
+        {
+            TranslationProviderId.DeepL => "deepl-v2",
+            TranslationProviderId.Ollama => "qwen2.5:7b",
+            _ => "gpt-4o-mini",
+        };
+
+        return this with
+        {
+            EndpointUrl = string.IsNullOrWhiteSpace(EndpointUrl) ? defaultEndpoint : EndpointUrl.Trim(),
+            ModelId = string.IsNullOrWhiteSpace(ModelId) ? defaultModel : ModelId.Trim(),
             PromptVersion = string.IsNullOrWhiteSpace(PromptVersion) ? "adv-v1" : PromptVersion.Trim(),
             SourceLang = string.IsNullOrWhiteSpace(SourceLang) ? "ja" : SourceLang.Trim(),
             TargetLang = string.IsNullOrWhiteSpace(TargetLang) ? "zh-CN" : TargetLang.Trim(),
             ContextWindowSize = Math.Clamp(ContextWindowSize, 0, 8),
             TimeoutMs = Math.Clamp(TimeoutMs, 1500, 60000),
         };
+    }
 }
 
 public sealed record TranslationRequest(

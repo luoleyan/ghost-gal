@@ -1,8 +1,14 @@
+using System.IO;
+using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using GhostGal.App.Theming;
+using GhostGal.Core.Diagnostics;
 using GhostGal.Core.Ocr;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
 using MediaBrush = System.Windows.Media.Brush;
 using MediaBrushes = System.Windows.Media.Brushes;
@@ -22,6 +28,8 @@ public sealed record DisguiseLineRow(
     double PrefixFontSize,
     double PrimaryFontSize,
     double SecondaryFontSize,
+    double PrimaryLineHeight,
+    double SecondaryLineHeight,
     FontWeight PrimaryFontWeight,
     MediaBrush PrefixBrush,
     MediaBrush PrimaryBrush,
@@ -32,7 +40,8 @@ public sealed record DisguiseLineRow(
 
 /// <summary>
 /// Three zero-idle-CPU office disguise skins (Terminal Build Log, IDE Code Comment, Minimal Reader Strip)
-/// hosted as Child 3 WPF HwndSource inside NativeOverlayWindowHost.
+/// hosted as Child 3 WPF HwndSource inside NativeOverlayWindowHost, with a collapsible virtualized 200-entry
+/// searchable history drawer, custom typography, and customizable fake header/status titles.
 /// </summary>
 public partial class StealthTextView : System.Windows.Controls.UserControl
 {
@@ -43,8 +52,19 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
     private DisguiseSkinKind _skin = DisguiseSkinKind.Terminal;
     private TranslationMode _translationMode = TranslationMode.OriginalOnly;
+    private double _fontSize = GameProfile.DefaultDisguiseFontSize;
+    private double _lineHeightMultiplier = GameProfile.DefaultDisguiseLineHeight;
+    private string? _customHeaderTitle;
+    private string? _customStatusText;
+    private bool _isHistoryDrawerOpen;
+    private string _searchQuery = string.Empty;
+    private bool _suppressSearchEvent;
+
     private IReadOnlyList<DialogueHistoryEntry> _history = [];
+    private IReadOnlyList<DialogueHistoryEntry> _currentDisplayedEntries = [];
+    private int _renderedRowCount;
     private long _lastRenderedSequenceId;
+    private string? _lastActiveSearchRenderKey;
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
     {
@@ -58,12 +78,19 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public event Action? ControlCenterRequested;
 
     public DisguiseSkinKind ActiveSkin => _skin;
+    public bool IsHistoryDrawerOpen => _isHistoryDrawerOpen;
+    public string SearchQuery => _searchQuery;
+    public int RenderedRowCount => _renderedRowCount;
+    public string EffectiveHeaderTitle => TxtSkinHeader.Text;
+    public string EffectiveStatusRightText => TxtStatusRight.Text;
+    public double EffectiveFontSize => _fontSize;
+    public double EffectiveLineHeightMultiplier => _lineHeightMultiplier;
 
     public StealthTextView()
     {
         InitializeComponent();
         ApplyTheme();
-        ApplySkin(_skin);
+        ApplyDisguiseAppearance(_skin, _fontSize, _lineHeightMultiplier, _customHeaderTitle, _customStatusText);
     }
 
     public void ApplyTheme()
@@ -72,31 +99,106 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         RebuildRows();
     }
 
-    public void ApplySkin(DisguiseSkinKind skin)
+    public void ApplySkin(DisguiseSkinKind skin) =>
+        ApplyDisguiseAppearance(skin, _fontSize, _lineHeightMultiplier, _customHeaderTitle, _customStatusText);
+
+    public void ApplyDisguiseAppearance(
+        DisguiseSkinKind skin,
+        double fontSize,
+        double lineHeightMultiplier,
+        string? customHeaderTitle,
+        string? customStatusText)
     {
         _skin = skin;
-        switch (skin)
-        {
-            case DisguiseSkinKind.IdeComment:
-                TxtSkinHeader.Text = "DialoguePipeline.cs — ReadOnly (UTF-8)";
-                TxtStatusRight.Text = "UTF-8 · Spaces: 4 · C#";
-                break;
-            case DisguiseSkinKind.MinimalReader:
-                TxtSkinHeader.Text = "Notes — Reading Strip";
-                TxtStatusRight.Text = "Synced · Plain Text";
-                break;
-            default:
-                TxtSkinHeader.Text = "dotnet watch — build output [0 warnings]";
-                TxtStatusRight.Text = "build: passing · 0 warnings";
-                break;
-        }
+        _fontSize = double.IsFinite(fontSize) ? Math.Clamp(fontSize, 10.0, 22.0) : GameProfile.DefaultDisguiseFontSize;
+        _lineHeightMultiplier = double.IsFinite(lineHeightMultiplier) ? Math.Clamp(lineHeightMultiplier, 1.0, 2.0) : GameProfile.DefaultDisguiseLineHeight;
+        _customHeaderTitle = GameProfile.SanitizeSingleLine(customHeaderTitle, maxLength: 80);
+        _customStatusText = GameProfile.SanitizeSingleLine(customStatusText, maxLength: 60);
+
+        (string defaultHeader, string defaultStatus) = GetSkinDefaults(skin);
+        TxtSkinHeader.Text = _customHeaderTitle ?? defaultHeader;
+        TxtSkinHeader.ToolTip = TxtSkinHeader.Text;
+        TxtStatusRight.Text = _customStatusText ?? defaultStatus;
+        TxtStatusRight.ToolTip = TxtStatusRight.Text;
+
         RebuildRows();
+        if (!(_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)))
+        {
+            ScrollToLatestDeferred();
+        }
     }
 
     public void SetTranslationMode(TranslationMode mode)
     {
         _translationMode = mode;
         RebuildRows();
+        if (!(_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)))
+        {
+            ScrollToLatestDeferred();
+        }
+    }
+
+    public void SetHistoryDrawerOpen(bool open)
+    {
+        _isHistoryDrawerOpen = open;
+        HistoryDrawerBar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHistoryHeaderBadges();
+        RebuildRows();
+        if (!open || string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            ScrollToLatestDeferred();
+        }
+    }
+
+    public void SetSearchQuery(string? query)
+    {
+        string normalized = query ?? string.Empty;
+        _searchQuery = normalized;
+
+        _suppressSearchEvent = true;
+        try
+        {
+            if (TxtHistorySearch.Text != normalized)
+            {
+                TxtHistorySearch.Text = normalized;
+            }
+        }
+        finally
+        {
+            _suppressSearchEvent = false;
+        }
+
+        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(normalized) ? Visibility.Visible : Visibility.Collapsed;
+        RebuildRows();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            ScrollToLatestDeferred();
+        }
+    }
+
+    public string BuildFormattedTranscript(bool includeTimestamps = true)
+    {
+        var source = _isHistoryDrawerOpen
+            ? _currentDisplayedEntries
+            : _history;
+        return DialogueHistorySearchFilter.FormatTranscript(source, _translationMode, includeTimestamps);
+    }
+
+    public void ExportTranscriptToFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Export path cannot be empty.", nameof(filePath));
+        }
+
+        string? dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        string transcript = BuildFormattedTranscript(includeTimestamps: true);
+        File.WriteAllText(filePath, transcript, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     public void UpdateDialogue(IReadOnlyList<DialogueHistoryEntry> history)
@@ -106,11 +208,18 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         bool isNewLine = latestSeq > 0 && latestSeq != _lastRenderedSequenceId;
         _lastRenderedSequenceId = latestSeq;
 
+        UpdateHistoryHeaderBadges();
         RebuildRows();
-        HistoryScroll.ScrollToEnd();
-        if (isNewLine)
+
+        // Do not auto-scroll away from active search results when new OCR lines arrive!
+        bool isActivelySearching = _isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery);
+        if (!isActivelySearching)
         {
-            MotionHelper.AnimateDouble(DialogueLinesControl, OpacityProperty, 1.0, 140, from: 0.55);
+            ScrollToLatestDeferred();
+            if (isNewLine)
+            {
+                MotionHelper.AnimateDouble(DialogueLinesList, OpacityProperty, 1.0, 140, from: 0.55);
+            }
         }
     }
 
@@ -118,6 +227,13 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     {
         TxtStatusLeft.Text = string.IsNullOrWhiteSpace(status) ? "Ready" : status;
         TxtStatusLeft.Foreground = (MediaBrush)Resources[isError ? "WarningSubtleTextBrush" : "TextSecondaryBrush"];
+    }
+
+    private void UpdateHistoryHeaderBadges()
+    {
+        BtnHistoryToggle.Content = _isHistoryDrawerOpen
+            ? $"收起 ({_history.Count})"
+            : $"历史 ({_history.Count})";
     }
 
     private void RebuildRows()
@@ -133,21 +249,86 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
         if (_history.Count == 0)
         {
+            _currentDisplayedEntries = [];
+            _renderedRowCount = 0;
+            _lastActiveSearchRenderKey = null;
+            TxtHistoryMatchCount.Text = "0 / 0";
+            TxtEmptyHint.Text = "等待对话框内容稳定（8Hz 零空转差分监测中）...";
             TxtEmptyHint.Visibility = Visibility.Visible;
-            DialogueLinesControl.ItemsSource = Array.Empty<DisguiseLineRow>();
+            DialogueLinesList.ItemsSource = Array.Empty<DisguiseLineRow>();
             return;
+        }
+
+        IReadOnlyList<DialogueHistoryEntry> sourceEntries;
+        bool isActivelySearching = _isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery);
+        if (_isHistoryDrawerOpen)
+        {
+            sourceEntries = DialogueHistorySearchFilter.Filter(_history, _searchQuery);
+        }
+        else
+        {
+            // Keep collapsed live stream ultra-lightweight at latest 40 lines.
+            int startIdx = Math.Max(0, _history.Count - 40);
+            if (startIdx == 0)
+            {
+                sourceEntries = _history;
+            }
+            else
+            {
+                var slice = new DialogueHistoryEntry[_history.Count - startIdx];
+                for (int i = 0; i < slice.Length; i++)
+                {
+                    slice[i] = _history[startIdx + i];
+                }
+                sourceEntries = slice;
+            }
+        }
+
+        _currentDisplayedEntries = sourceEntries;
+        TxtHistoryMatchCount.Text = $"{sourceEntries.Count} / {_history.Count}";
+
+        if (sourceEntries.Count == 0)
+        {
+            _renderedRowCount = 0;
+            _lastActiveSearchRenderKey = null;
+            TxtEmptyHint.Text = $"未找到匹配「{_searchQuery.Trim()}」的历史台词。";
+            TxtEmptyHint.Visibility = Visibility.Visible;
+            DialogueLinesList.ItemsSource = Array.Empty<DisguiseLineRow>();
+            return;
+        }
+
+        long latestSeq = _history[^1].SequenceId;
+        string? searchRenderKey = null;
+        if (isActivelySearching)
+        {
+            searchRenderKey = BuildFilteredRenderKey(sourceEntries, latestSeq, isDark);
+            if (string.Equals(searchRenderKey, _lastActiveSearchRenderKey, StringComparison.Ordinal) &&
+                DialogueLinesList.ItemsSource is not null)
+            {
+                // Preserve exact virtualized ListBox viewport & scroll offset when filtered search results did not change!
+                return;
+            }
+        }
+        else
+        {
+            _lastActiveSearchRenderKey = null;
         }
 
         TxtEmptyHint.Visibility = Visibility.Collapsed;
 
-        // Keep last 40 lines rendered in visual tree so layout stays instant and low-memory.
-        int startIdx = Math.Max(0, _history.Count - 40);
-        var rows = new List<DisguiseLineRow>(_history.Count - startIdx);
+        double primaryFontSize = _skin == DisguiseSkinKind.MinimalReader
+            ? Math.Min(23.0, _fontSize + 1.0)
+            : _fontSize;
+        double secondaryFontSize = Math.Max(9.5, primaryFontSize - 1.0);
+        double primaryLineHeight = Math.Round(primaryFontSize * _lineHeightMultiplier, 1);
+        double secondaryLineHeight = Math.Round(secondaryFontSize * _lineHeightMultiplier, 1);
 
-        for (int i = startIdx; i < _history.Count; i++)
+        var rows = new List<DisguiseLineRow>(sourceEntries.Count);
+
+        for (int i = 0; i < sourceEntries.Count; i++)
         {
-            var e = _history[i];
-            bool isLatest = i == _history.Count - 1;
+            var e = sourceEntries[i];
+            bool isLatest = e.SequenceId == latestSeq;
             string speakerTag = string.IsNullOrWhiteSpace(e.Speaker) ? string.Empty : e.Speaker!;
 
             string mainText;
@@ -190,9 +371,11 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryVisibility: string.IsNullOrWhiteSpace(subText) ? Visibility.Collapsed : Visibility.Visible,
                     CopyText: copyText,
                     ContentFontFamily: MonoFont,
-                    PrefixFontSize: 11.5,
-                    PrimaryFontSize: 12.5,
-                    SecondaryFontSize: 11.5,
+                    PrefixFontSize: secondaryFontSize,
+                    PrimaryFontSize: primaryFontSize,
+                    SecondaryFontSize: secondaryFontSize,
+                    PrimaryLineHeight: primaryLineHeight,
+                    SecondaryLineHeight: secondaryLineHeight,
                     PrimaryFontWeight: isLatest ? FontWeights.SemiBold : FontWeights.Normal,
                     PrefixBrush: isLatest ? successBrush : mutedBrush,
                     PrimaryBrush: isLatest ? primaryBrush : secondaryBrush,
@@ -203,7 +386,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             }
             else if (_skin == DisguiseSkinKind.IdeComment)
             {
-                string lineNum = $"{i + 1,3}";
+                string lineNum = $"{e.SequenceId,3}";
                 string formattedMain = string.IsNullOrEmpty(speakerTag)
                     ? $"/// {mainText}"
                     : $"/// <param name=\"{speakerTag}\">{mainText}</param>";
@@ -218,9 +401,11 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryVisibility: string.IsNullOrWhiteSpace(formattedSub) ? Visibility.Collapsed : Visibility.Visible,
                     CopyText: copyText,
                     ContentFontFamily: MonoFont,
-                    PrefixFontSize: 11.5,
-                    PrimaryFontSize: 12.5,
-                    SecondaryFontSize: 11.5,
+                    PrefixFontSize: secondaryFontSize,
+                    PrimaryFontSize: primaryFontSize,
+                    SecondaryFontSize: secondaryFontSize,
+                    PrimaryLineHeight: primaryLineHeight,
+                    SecondaryLineHeight: secondaryLineHeight,
                     PrimaryFontWeight: FontWeights.Normal,
                     PrefixBrush: mutedBrush,
                     PrimaryBrush: isLatest ? commentColor : secondaryBrush,
@@ -231,7 +416,6 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             }
             else
             {
-                // MinimalReader
                 rows.Add(new DisguiseLineRow(
                     LinePrefix: speakerTag,
                     PrefixVisibility: string.IsNullOrEmpty(speakerTag) ? Visibility.Collapsed : Visibility.Visible,
@@ -240,9 +424,11 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryVisibility: string.IsNullOrWhiteSpace(subText) ? Visibility.Collapsed : Visibility.Visible,
                     CopyText: copyText,
                     ContentFontFamily: UiFont,
-                    PrefixFontSize: 12,
-                    PrimaryFontSize: 13.5,
-                    SecondaryFontSize: 12,
+                    PrefixFontSize: secondaryFontSize,
+                    PrimaryFontSize: primaryFontSize,
+                    SecondaryFontSize: secondaryFontSize,
+                    PrimaryLineHeight: primaryLineHeight,
+                    SecondaryLineHeight: secondaryLineHeight,
                     PrimaryFontWeight: isLatest ? FontWeights.SemiBold : FontWeights.Normal,
                     PrefixBrush: accentBrush,
                     PrimaryBrush: isLatest ? primaryBrush : secondaryBrush,
@@ -253,7 +439,143 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             }
         }
 
-        DialogueLinesControl.ItemsSource = rows;
+        _renderedRowCount = rows.Count;
+        ScrollViewer? scrollViewer = isActivelySearching ? FindVisualDescendant<ScrollViewer>(DialogueLinesList) : null;
+        double savedVerticalOffset = scrollViewer?.VerticalOffset ?? 0;
+
+        DialogueLinesList.ItemsSource = rows;
+        _lastActiveSearchRenderKey = searchRenderKey;
+
+        if (scrollViewer is not null && savedVerticalOffset > 0)
+        {
+            scrollViewer.ScrollToVerticalOffset(savedVerticalOffset);
+        }
+    }
+
+    private string BuildFilteredRenderKey(IReadOnlyList<DialogueHistoryEntry> entries, long latestSeq, bool isDark)
+    {
+        var sb = new StringBuilder(entries.Count * 40);
+        sb.Append(isDark ? 'D' : 'L')
+          .Append('|').Append((int)_skin)
+          .Append('|').Append((int)_translationMode)
+          .Append('|').Append(_fontSize.ToString("F1"))
+          .Append('|').Append(_lineHeightMultiplier.ToString("F2"));
+        foreach (var e in entries)
+        {
+            sb.Append('\u001E')
+              .Append(e.SequenceId)
+              .Append('|').Append(e.SequenceId == latestSeq ? '1' : '0')
+              .Append('|').Append(e.Speaker)
+              .Append('|').Append(e.OriginalText)
+              .Append('|').Append(e.TranslatedText)
+              .Append('|').Append(e.ErrorNote);
+        }
+        return sb.ToString();
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            var nested = FindVisualDescendant<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private void ScrollToLatest()
+    {
+        if (DialogueLinesList.Items.Count > 0)
+        {
+            DialogueLinesList.ScrollIntoView(DialogueLinesList.Items[^1]);
+        }
+    }
+
+    private void ScrollToLatestDeferred()
+    {
+        ScrollToLatest();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (DialogueLinesList.Items.Count == 0) return;
+            if (_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)) return;
+            DialogueLinesList.ScrollIntoView(DialogueLinesList.Items[^1]);
+            var sv = FindVisualDescendant<ScrollViewer>(DialogueLinesList);
+            sv?.ScrollToEnd();
+        }));
+    }
+
+    private static (string Header, string Status) GetSkinDefaults(DisguiseSkinKind skin) =>
+        skin switch
+        {
+            DisguiseSkinKind.IdeComment => ("DialoguePipeline.cs — ReadOnly (UTF-8)", "UTF-8 · Spaces: 4 · C#"),
+            DisguiseSkinKind.MinimalReader => ("Notes — Reading Strip", "Synced · Plain Text"),
+            _ => ("dotnet watch — build output [0 warnings]", "build: passing · 0 warnings"),
+        };
+
+    private void OnHistoryToggleClick(object sender, RoutedEventArgs e)
+    {
+        SetHistoryDrawerOpen(!_isHistoryDrawerOpen);
+        if (_isHistoryDrawerOpen)
+        {
+            TxtHistorySearch.Focus();
+        }
+    }
+
+    private void OnHistorySearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressSearchEvent) return;
+        _searchQuery = TxtHistorySearch.Text ?? string.Empty;
+        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
+        RebuildRows();
+    }
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e) => SetSearchQuery(string.Empty);
+
+    private void OnCopyAllHistoryClick(object sender, RoutedEventArgs e)
+    {
+        string text = BuildFormattedTranscript(includeTimestamps: true);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            SetStatusBanner("当前没有可复制的历史台词");
+            return;
+        }
+        try
+        {
+            WpfClipboard.SetText(text);
+            SetStatusBanner($"已复制 {_currentDisplayedEntries.Count} 条历史台词到剪贴板");
+        }
+        catch { }
+    }
+
+    private void OnExportHistoryClick(object sender, RoutedEventArgs e)
+    {
+        if (_currentDisplayedEntries.Count == 0)
+        {
+            SetStatusBanner("当前没有可导出的历史台词");
+            return;
+        }
+
+        using var dlg = new System.Windows.Forms.SaveFileDialog
+        {
+            Title = "导出 GhostGal 历史台词",
+            Filter = "UTF-8 文本文件 (*.txt)|*.txt",
+            DefaultExt = "txt",
+            FileName = $"ghostgal-history-{DateTime.Now:yyyyMMdd-HHmm}.txt",
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        try
+        {
+            ExportTranscriptToFile(dlg.FileName);
+            SetStatusBanner($"已导出 {_currentDisplayedEntries.Count} 条台词至 {Path.GetFileName(dlg.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            SetStatusBanner($"导出失败: {PathSanitizer.SanitizeText(ex.Message)}", isError: true);
+        }
     }
 
     private void OnLineMouseUp(object sender, MouseButtonEventArgs e)
