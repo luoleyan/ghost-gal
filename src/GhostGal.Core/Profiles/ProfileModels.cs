@@ -135,8 +135,15 @@ public sealed record GameProfile(
     OcrLanguage OcrLanguage = OcrLanguage.Auto,
     TranslationMode TranslationMode = TranslationMode.OriginalOnly,
     DisguiseSkinKind ActiveSkin = DisguiseSkinKind.Terminal,
-    bool PeekAutoReturnOnClick = true)
+    bool PeekAutoReturnOnClick = true,
+    double DisguiseFontSize = 12.5,
+    double DisguiseLineHeight = 1.35,
+    string? CustomDisguiseHeaderTitle = null,
+    string? CustomDisguiseStatusText = null)
 {
+    public const double DefaultDisguiseFontSize = 12.5;
+    public const double DefaultDisguiseLineHeight = 1.35;
+
     public static GameProfile CreateDefault(
         string profileKey,
         string exeFileName,
@@ -159,13 +166,23 @@ public sealed record GameProfile(
             OcrLanguage: OcrLanguage.Auto,
             TranslationMode: TranslationMode.OriginalOnly,
             ActiveSkin: DisguiseSkinKind.Terminal,
-            PeekAutoReturnOnClick: true);
+            PeekAutoReturnOnClick: true,
+            DisguiseFontSize: DefaultDisguiseFontSize,
+            DisguiseLineHeight: DefaultDisguiseLineHeight,
+            CustomDisguiseHeaderTitle: null,
+            CustomDisguiseStatusText: null);
 
     public GameProfile Normalize()
     {
         float desat = float.IsFinite(DesaturationAmount) ? Math.Clamp(DesaturationAmount, 0.0f, 1.0f) : 0.0f;
         byte normal = Math.Clamp(NormalAlpha, (byte)38, (byte)255);
         byte dodged = Math.Clamp(DodgedAlpha, (byte)13, (byte)255);
+        double fontSize = double.IsFinite(DisguiseFontSize)
+            ? Math.Clamp(DisguiseFontSize, 10.0, 22.0)
+            : DefaultDisguiseFontSize;
+        double lineHeight = double.IsFinite(DisguiseLineHeight)
+            ? Math.Clamp(DisguiseLineHeight, 1.0, 2.0)
+            : DefaultDisguiseLineHeight;
 
         var bounds = ModeBounds is null
             ? new Dictionary<OverlayViewMode, PixelRect>()
@@ -192,9 +209,48 @@ public sealed record GameProfile(
             DodgedAlpha = dodged,
             DesaturationAmount = desat,
             ActionBindings = actions,
-            // M2 global constraint: enforce PostMessageOnly (Tier 2 SendInput deferred).
+            // Enforce PostMessageOnly (Tier 2 SendInput deferred).
             InputStrategy = InputForwardStrategy.PostMessageOnly,
+            DisguiseFontSize = fontSize,
+            DisguiseLineHeight = lineHeight,
+            CustomDisguiseHeaderTitle = SanitizeSingleLine(CustomDisguiseHeaderTitle, maxLength: 80),
+            CustomDisguiseStatusText = SanitizeSingleLine(CustomDisguiseStatusText, maxLength: 60),
         };
+    }
+
+    private static string? SanitizeSingleLine(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var sb = new StringBuilder(Math.Min(value.Length, maxLength));
+        bool prevSpace = false;
+        foreach (char ch in value)
+        {
+            if (ch is '\r' or '\n' or '\t' or ' ')
+            {
+                if (!prevSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+            }
+            else if (!char.IsControl(ch))
+            {
+                sb.Append(ch);
+                prevSpace = false;
+            }
+
+            if (sb.Length >= maxLength)
+            {
+                break;
+            }
+        }
+
+        string cleaned = sb.ToString().Trim();
+        return cleaned.Length == 0 ? null : cleaned;
     }
 }
 

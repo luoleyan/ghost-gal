@@ -47,7 +47,8 @@ public sealed record OcrRecognitionResult(
     string Text,
     long ElapsedMs,
     string EngineName,
-    string? Warning = null);
+    string? Warning = null,
+    string? ResolvedLanguageTag = null);
 
 public interface IOcrEngine
 {
