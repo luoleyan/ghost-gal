@@ -1,7 +1,7 @@
 # GhostGal M5 (`v0.5.0`) 验证与实测报告
 
 - **日期**：2026-12-31
-- **分支**：`feat/m5-translation-stealth-workflow`（基于 `main` `6403b9d`）
+- **分支 / 基线**：`feat/m5-translation-stealth-workflow` → 已合入 `main` (`7677234`, PR #6) 并发布 [GitHub Release `v0.5.0`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0)
 - **对应计划**：`docs/superpowers/plans/2026-12-31-m5-translation-stealth-workflow.md`
 - **目标版本**：`0.5.0`（`.NET 10 LTS` / `net10.0-windows10.0.26100.0` / `SupportedOSPlatformVersion=10.0.19041.0`）
 
@@ -97,4 +97,16 @@
 
 1. **真实商业 Galgame 字幕预处理效果对比**：`HighContrast` / `AutoInvert` / `Binarize` 的数学与边界行为已通过单元测试验证，但真实商业作品半透明花体对话框下的 OCR 召回率提升幅值需由用户实机切换对比观察。
 2. **真实公网 / 本地 Ollama 端到端连接测试与备源回退**：连接测试探针与主备回退均通过受控 `HttpMessageHandler` 完整验证，未连接真实付费公网 API 或本地 Ollama 守护进程。
-3. **正式 Release 单文件包打包上架 (`v0.5.0`)**：单文件编译零警告校验已通过；完整打包 `standalone.exe` / `framework-dependent.exe` 与 GitHub Release `v0.5.0` 上架待 PR 合入后按需执行。
+
+---
+
+## 6. `v0.5.0` 正式 Release 产物与空白目录实测核验
+
+基于 `main`（`7677234`）经 `scripts/publish-release.ps1 -Version 0.5.0` 构建，全过程 **0 警告、0 错误**；两份单文件 `.exe` 均复制至独立空白目录附着 `GhostGal.TestDummy` 实测通过：
+
+| 发布产物 | 体积 | SHA-256 | 空白目录实测 PWS / 稳态 CPU / GC Heap / 错误 |
+|---|---|---|---|
+| `GhostGal-v0.5.0-win-x64-standalone.exe` | `84.35 MB` (`88,446,607 B`) | `fb6cd87939536f79dec54f69cc0934e4eb828f8b7ceac31bdebb5b85705e1516` | `127.81 MB` / **`0.64%`** / `5.02 MB` / `0` (`92` 帧) |
+| `GhostGal-v0.5.0-win-x64-standalone.zip` | `78.54 MB` (`82,351,945 B`) | `08e29d207f9e6e550619779a627d211e46eaa034966ac9f483643708e8e9f8ef` | 便携包（含 `GhostGal.exe`、`LICENSE`、`README.md`） |
+| `GhostGal-v0.5.0-win-x64-framework-dependent.exe` | `41.47 MB` (`43,484,426 B`) | `dcafc11793a8858310c4d43bd1a4857d2709da8a8db2228372c3d1771e7c4d87` | **`59.12 MB`** / **`0.51%`** / `4.98 MB` / `0` (`93` 帧) |
+| `SHA256SUMS.txt` | `327 B` | — | 已随 Release `v0.5.0` 上架 |

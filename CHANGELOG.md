@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+- **M5 翻译质量、隐蔽深化、工作流增强与全量 Fluent 视觉打磨 (`7677234`, PR #6)**：
+  - **按游戏术语表（Glossary）+ 自定义 System Prompt 与无碰撞缓存隔离**：支持最多 200 条角色名/术语映射自动注入 `OpenAI 兼容` / `Ollama` 提示词；支持 `CustomSystemPrompt`（≤600 字符）；采用长度前缀无碰撞编码纳入 `TranslationCacheKey` 哈希，改词即刻失效旧缓存。
+  - **「测试连接」探针 + 主/备双源自动回退（Fallback）**：`TranslationConnectionTester` 采用临时密钥只读覆盖层发短句探针（零落盘、双密钥与存储密钥全量裁剪脱敏）；`TranslationCoordinator` 支持超时/`429`/`5xx` 自动回退备源（不污染主源缓存、Provider 标签防跨源串 Key、`fbCts` 完整释放），并新增独立 `EnqueueManualRetranslate` 泳道避免重译旧句打断实时翻译。
+  - **伪装顶栏按钮悬停自隐与右键菜单**：`StealthTextView` 支持 `Visibility.Hidden` 零抖动悬停自隐（140ms 平滑淡入淡出、抽屉展开/键盘焦点保活）；右键菜单经 `ContextMenuOpening` 行快照防虚拟化回收错位（复制本条/原文/译文、强制重译、预填术语表）。
+  - **Layer 2 纯 C# OCR 轻量前置增强 (`OcrImagePreprocessor`)**：零依赖 `HighContrast` / `AutoInvert` / `Binarize`（阈值 `40–235`，stride 越界守卫与预乘 Alpha `RGB <= A` 保全），严格隔离在 `TextDisguise`。
+  - **配置档管理面板与无密钥 JSON 导入/导出 (`ProfileTransferHelper`)**：支持浏览、删除与导入/导出不含 DPAPI `secrets.bin` 的 `.json` 配置档（上限 500 条、`ExeFileName` 路径/CRLF 清洗、覆盖活跃配置档自动同步 ROI/视图）。
+  - **托盘三态勾选与一键「脱敏诊断包」 (`DiagnosticBundleBuilder`)**：`TrayIconService` 按 `Detached` / `AttachedActive` / `BossHidden` 精确控制使能与穿透锁/静音/三视图勾选；`安全与诊断` 页新增一键导出零路径零密钥 `.txt` 诊断包。
+  - **全量 Fluent 视觉、微动效与跨主题一致修复**：补齐隐式圆角 `ComboBox`、`ContextMenu` / `MenuItem` / `Separator`、`ToolTip` 与 `SavedProfilesList` 卡片列表；新增三层 GPU `BitmapCache` 极光背景、5-Tab 滑动强调色指示条（`TabIndicatorPill`）、头部状态圆点与底部状态胶囊；全仓动态画刷改用 `SetResourceReference` 根治浅色主题状态文字滞留浅灰问题，消除选窗器策略卡单字孤行。
+  - **全量验证与 GitHub Release `v0.5.0` 发布**：Debug/Release/单文件发布均 **`0` 警告**；**`152 / 152` PASS**（Core `84/84`、OCR/Trans `20/20`、Win32/E2E `48/48`）；纯 WPF 空载 CPU **`0.000%`**；空白目录单文件实测 `framework-dependent.exe`（`41.47 MB`）PWS **`59.12 MB`** / CPU **`0.51%`**、`standalone.exe`（`84.35 MB`）PWS `127.81 MB` / CPU **`0.64%`**（详见 `docs/superpowers/m5/m5-verification-report.md`）。
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

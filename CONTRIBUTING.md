@@ -60,7 +60,7 @@ dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
 # 5. （如涉及打包发布）验证 win-x64 单文件发布（须保证 0 警告、0 错误）
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.4.0
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.5.0
 ```
 
 ---
