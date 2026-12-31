@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **协议前瞻性切换为 `MITNC-1.1` (`LicenseRef-MITNC-1.1`)**：将根目录 `LICENSE` 更新为最新官方 **MIT + No Capture License (`MITNC-1.1`)**（源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)，`Copyright (c) 2026 GhostGal Contributors`），同步更新 `README.md`、`README.en.md`、`CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/AI_DEVELOPMENT.md`、`src/GhostGal.App/GhostGal.App.csproj` `<Copyright>` 与 `scripts/publish-release.ps1` 注释。`MITNC-1.1` 为**源码可用协议（Source-Available，非 OSI 认证开源）**，与 GPL/AGPL 不兼容，`NC` 指 No Capture（不限制非排除方商用与第 2(d) 条临时 AI 会话推理）；此前已发布的 `v0.3.0`–`v0.5.0` 制品仍维持发布时随附的 `GPL-3.0` 条款不变。
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

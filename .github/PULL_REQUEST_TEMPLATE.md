@@ -26,4 +26,4 @@
 
 ## 协议确认
 
-- [ ] 本次贡献确认按本项目 **GNU General Public License v3.0 (GPL-3.0)** 协议发布
+- [ ] 本次贡献为本人有权授权的原创或兼容代码（不含 GPL/AGPL 强传染片段），确认按本项目 **MIT + No Capture License (MITNC-1.1, `LicenseRef-MITNC-1.1`)** 协议发布

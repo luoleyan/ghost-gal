@@ -77,4 +77,6 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 
 ## 4. 协议声明
 
-本项目采用 **GNU General Public License v3.0 (GPL-3.0)**。你向本项目提交的 Pull Request 与代码贡献将同样以 GPL-3.0 协议发布，详见 [LICENSE](LICENSE)。
+本项目当前源码采用 **MIT + No Capture License ([MITNC-1.1](LICENSE), `LicenseRef-MITNC-1.1`)**（[the-shop/mitnc](https://github.com/the-shop/mitnc)）。需注意：`MITNC-1.1` 为**源码可用协议（Source-Available，非 OSI 认证开源）**，与 GPL/AGPL 不兼容，且 `NC` 表示 **No Capture** 而非禁止商用。
+
+你向本项目提交的 Pull Request 与代码贡献须为你有权授权的原创或兼容代码，并确认同意按 `MITNC-1.1` 协议发布（禁止在未获许可前提下引入 GPL/AGPL 强传染代码片段）。历史已发布的 `v0.3.0`–`v0.5.0` 制品仍维持原 `GPL-3.0` 协议。

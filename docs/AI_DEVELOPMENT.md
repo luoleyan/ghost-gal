@@ -67,7 +67,7 @@
 | **3. 源码与私密上下文 5 年留存泄露风险** | 消费级 Claude Free / Pro / Max 账户默认启用 Opt-out 训练与 5 年留存；随手粘贴项目日志、报错堆栈或配置文件极易泄露敏感信息。 | **严禁**向消费级 Claude 对话框粘贴 API Key、`secrets.bin` 内容、私钥、私人本机路径、未脱敏的业务数据或未开源闭源模块；若确有商业使用需求，必须核实书面零留存（Zero Data Retention）商业条款并显式关闭训练授权。 |
 | **4. 成本与配额不可预测风险** | 周限额、峰值限流、套餐改名与 OAuth 封杀导致单位开发成本波动剧烈，高上下文重构或高频翻译极易撞墙。 | 控制上下文体积，拆分小步 TDD 任务；在运行时翻译等高频调用场景中绝不将高价闭源模型设为唯一后端。 |
 | **5. 运行时集成红线（GhostGal 明确拒接专有绑定）** | 在桌面客户端内捆绑 Anthropic 专有 SDK 或尝试绕过 OAuth 封锁会直接引入法律风险、维护黑洞与用户大面积不可用。 | `src/GhostGal.OcrAndTranslate/` 坚持**标准开放协议与本地优先**：内置 `OriginalOnly`、通用 **OpenAI 兼容接口**（可自由指向任意兼容网关或开源推理服务）、**DeepL / 自建 DeepLX 反代**以及零联网纯本地 **Ollama**。PR 不得引入 Anthropic 专有 SDK 或 OAuth 劫持适配层。 |
-| **6. AI 生成代码的隐性架构越界与协议污染** | 大模型（含 Claude 及其他任何模型）在编写 Win32 / D3D11 / WPF 代码时，常出现幻觉 API、随手加 `[DllImport]`、引入 `SendInput` / `SetWindowsHookEx`、或在渲染热路径偷偷添加 `Staging` GPU 回读等问题。 | 任何 AI 辅助生成的改动，提交前必须由人类逐行审计并跑完 `CONTRIBUTING.md` 全部红线检查与 **Debug / Release / 单文件发布 0 警告 + 全部 3 套测试全绿**，同时确保不引入与本项目 **GPL-3.0** 冲突的闭源片段。 |
+| **6. AI 生成代码的隐性架构越界与协议污染** | 大模型（含 Claude 及其他任何模型）在编写 Win32 / D3D11 / WPF 代码时，常出现幻觉 API、随手加 `[DllImport]`、引入 `SendInput` / `SetWindowsHookEx`、或在渲染热路径偷偷添加 `Staging` GPU 回读等问题。 | 任何 AI 辅助生成的改动，提交前必须由人类逐行审计并跑完 `CONTRIBUTING.md` 全部红线检查与 **Debug / Release / 单文件发布 0 警告 + 全部 3 套测试全绿**，同时确保不引入与本项目 **MITNC-1.1（`LicenseRef-MITNC-1.1`）** 冲突的闭源片段或 GPL/AGPL 强传染代码。 |
 
 ---
 
@@ -77,6 +77,14 @@
 2. **用测试与静态边界约束 AI，而非信任模型自述**：在 `GhostGal` 中，零注入红线（`NativeMethods.txt` 白名单审计）、Layer 1 零回读（`D3D11ProjectionRenderer.cs` 源码级守卫）、DPAPI 密钥脱敏和崩溃恢复状态机全部由自动化测试硬校验，任何模型都无法靠「口头声称已修复」蒙混过关。
 3. **本地优先、最小暴露**：翻译与 OCR 优先利用本机 **WinRT OCR**（实测 P95 `8 ms`、零联网）与 **Ollama** / 自建 **DeepLX**；云端 API Key 仅经原生 Windows DPAPI 加密存放在本机 `secrets.bin`，绝不进入版本库或 AI 聊天上下文。
 4. **永远保留「无 AI 亦可独立维护」的工程基线**：保持清晰的模块边界（`Core` / `Platform.Win32` / `Capture` / `OcrAndTranslate` / `App`）、可复现的命令行脚本与详尽文档，确保哪怕明天所有闭源 AI 厂商集体拔网线，项目依然可以 100% 正常编译、测试、打包与演进。
+
+### 3.1 与 `MITNC-1.1` 协议的衔接
+
+本项目已将源码协议前瞻性调整为最新 **MIT + No Capture License（[`MITNC-1.1`](../LICENSE)，`LicenseRef-MITNC-1.1`）**，与上文「反对单边锁定、拒绝被强行拿代码当免费语料」的立场保持一致：
+
+- **基于行为而非点名封锁**：相比冻结的旧版 `MITNC-1.0`（仅点名单一厂商），`MITNC-1.1` 改为通用行为规则，保留全部版权与欧盟 TDM 权利（EU Directive 2019/790 Art. 4(3)），排除任何在公开第三方作品上训练通用 AI 却对公众施加**不对称研究限制**或**不对称 VIP 门控**的受控集团（含连续 30 天公开可验证整改后的自动恢复机制）。
+- **独立用户仍可正常使用 AI 工具**：按第 2(d) 条，非排除方用户仍可将本仓库代码提交给任意第三方 AI 服务进行**临时会话推理、瞬态缓存与法定安全日志记录**，但对方无权借服务条款留存、训练、评测或蒸馏本作品。
+- **诚实边界**：`NC` 指 **No Capture**（不限制非排除方商用与二次分发）；因涉及对特定群体排除，[OSI 开源定义](https://opensource.org/osd)（OSD §5）将其归类为**源码可用协议（Source-Available，非 OSI 认证开源）**，GitHub 将其识别为 `Other`，且与 GPL/AGPL 不兼容。此前已发布的 `v0.3.0`–`v0.5.0` 制品仍维持随附的 `GPL-3.0` 协议。
 
 ---
 
@@ -108,3 +116,6 @@
 | `Bartz v. Anthropic` 15 亿美元盗版书版权和解获批 | 2026-07 | The Verge | https://www.theverge.com/ai-artificial-intelligence/968724/anthropic-authors-settlement-ai-copyright-approved |
 | 15 亿美元作者版权和解案报道 | 2026-07-21 | Fortune | https://fortune.com/2026/07/21/anthropic-copyright-settlement-authors/ |
 | 美联社关于 `Bartz v. Anthropic` 和解案报道 | 2026-07 | Associated Press | https://apnews.com/article/ai-anthropic-copyright-settlement-claude-books-bartz-74b140444023898aeba8579b6e9f0d63 |
+| `MITNC-1.1` 协议说明与兼容性指南 | 2026 | `the-shop/mitnc` | https://github.com/the-shop/mitnc |
+| `MITNC-1.1` 协议原文 | 2026 | `the-shop/mitnc` | https://raw.githubusercontent.com/the-shop/mitnc/main/LICENSE |
+| Open Source Definition (OSD §5) | — | Open Source Initiative | https://opensource.org/osd |

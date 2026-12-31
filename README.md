@@ -11,7 +11,7 @@
 **简体中文** · [English](./README.en.md)
 
 [![Release v0.5.0](https://img.shields.io/badge/Release-v0.5.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0)
-[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#环境要求与构建)
 [![Single-File PWS: 59.1 MB](https://img.shields.io/badge/Release%20PWS-59.1%20MB-059669.svg?style=flat-square)](#实测性能与诚实边界)
@@ -265,4 +265,4 @@ Windows 用户界面特权隔离（UIPI）禁止标准权限进程向高权限�
 ## 致谢与协议
 
 - **致谢**：悬浮窗零注入设计理念与部分交互体验参考自 [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv)。
-- **开源协议**：本项目基于 **GNU General Public License v3.0 (GPL-3.0)** 开源，完整条款见 [LICENSE](./LICENSE)。
+- **软件协议（Source-Available，非 OSI 开源）**：本项目当前源码采用最新 **MIT + No Capture License ([MITNC-1.1](./LICENSE), `LicenseRef-MITNC-1.1`)**（参考 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。`NC` 表示 **No Capture**（**并非**禁止商用）：所有非排除方均可自由商用、修改、分发与再授权，独立用户也可按第 2(d) 条使用第三方 AI 工具进行临时会话推理；但对存在不对称研究限制或 VIP 门控的 AI 实体及其受控集团保留全部版权与 TDM 权利（EU 2019/790 Art. 4(3)）。因含群体排除条款，`MITNC-1.1` 属于源码可用协议而非 [OSI](https://opensource.org/osd) 认证开源协议，且与 GPL/AGPL 不兼容。历史已发布的 `v0.3.0`–`v0.5.0` 制品仍适用其发布时随附的 `GPL-3.0` 协议。

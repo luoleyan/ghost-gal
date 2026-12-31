@@ -52,7 +52,7 @@ $sumsFile = Join-Path $outRoot 'SHA256SUMS.txt'
 Copy-Item (Join-Path $scStage 'GhostGal.App.exe') $scExe -Force
 Copy-Item (Join-Path $fdStage 'GhostGal.App.exe') $fdExe -Force
 
-# Bundle portable ZIP with standalone executable + GPL-3.0 LICENSE + README
+# Bundle portable ZIP with standalone executable + MITNC-1.1 LICENSE + README
 Copy-Item $scExe (Join-Path $zipStage 'GhostGal.exe') -Force
 Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $zipStage 'LICENSE') -Force
 Copy-Item (Join-Path $repoRoot 'README.md') (Join-Path $zipStage 'README.md') -Force

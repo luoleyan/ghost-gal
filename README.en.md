@@ -11,7 +11,7 @@
 [简体中文](./README.md) · **English**
 
 [![Release v0.5.0](https://img.shields.io/badge/Release-v0.5.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0)
-[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0-2563EB.svg?style=flat-square)](./LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
 [![Single-File PWS: 59.1 MB](https://img.shields.io/badge/Release%20PWS-59.1%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
@@ -226,4 +226,4 @@ Every mutation is journaled write-ahead to `%LOCALAPPDATA%\GhostGal\active-sessi
 ## Credits & License
 
 - Inspired by [`SeasyecN/ghost-tv`](https://github.com/SeasyecN/ghost-tv).
-- Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](./LICENSE).
+- Licensed under the **MIT + No Capture License ([MITNC-1.1](./LICENSE), `LicenseRef-MITNC-1.1`)** ([the-shop/mitnc](https://github.com/the-shop/mitnc)). **`NC` means No Capture — not NonCommercial**: non-Excluded parties may freely use, modify, fork, redistribute, and sell the software, and independent users may send it to third-party AI services for ephemeral session inference under Section 2(d); all rights (including TDM under EU 2019/790 Art. 4(3)) are reserved against Controlled Groups imposing asymmetric research restrictions or VIP gating. Because it excludes a class of entities, `MITNC-1.1` is a **source-available license (not [OSI Open Source](https://opensource.org/osd))** and is incompatible with GPL/AGPL copyleft. Prior releases (`v0.3.0`–`v0.5.0`) remain under the `GPL-3.0` license shipped with them.

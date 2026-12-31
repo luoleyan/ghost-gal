@@ -17,7 +17,7 @@
     <FileVersion>0.5.0.0</FileVersion>
     <Product>GhostGal</Product>
     <Description>Zero-injection floating visual projection &amp; stealth text-disguise shell for Windows Galgames</Description>
-    <Copyright>Copyright (c) 2026 GhostGal Contributors (GPL-3.0)</Copyright>
+    <Copyright>Copyright (c) 2026 GhostGal Contributors (MITNC-1.1)</Copyright>
     <IncludeNativeLibrariesForSelfExtract Condition="'$(PublishSingleFile)' == 'true'">true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
