@@ -36,6 +36,16 @@ public sealed record GameActionRowItem(
     string BindingSummary,
     string CaptureButtonText);
 
+public sealed record GlossaryRowItem(
+    string Source,
+    string Target,
+    string Display);
+
+public sealed record SavedProfileRowItem(
+    string ProfileKey,
+    string ExeFileName,
+    string SummaryBadges);
+
 public partial class ControlCenterWindow : Window
 {
     private readonly AppLifecycleCoordinator _coordinator;
@@ -44,6 +54,7 @@ public partial class ControlCenterWindow : Window
     private HotkeyAction? _recordingHotkeyAction;
     private GameActionType? _recordingGameAction;
     private CancellationTokenSource? _onnxDownloadCts;
+    private CancellationTokenSource? _connTestCts;
     private bool _hasUnsavedDuplicateDraft;
     private bool _hasUnsavedTranslationDraft;
     private bool _hasUnsavedDisguiseTitleDraft;
@@ -83,18 +94,27 @@ public partial class ControlCenterWindow : Window
     {
         ApplyDwmBackdrop();
         AmbientBackdrop.AttachPointerTracking(this);
+        SizeChanged += OnWindowSizeChangedForIndicator;
         MotionHelper.PlaySlideFadeIn(ContentHost, offsetY: 8, baseMs: 200);
         AmbientBackdrop.Nudge(-24, -10, durationMs: 320);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => MoveTabIndicator(animate: false)));
     }
+
+    private void OnWindowSizeChangedForIndicator(object sender, SizeChangedEventArgs e) =>
+        MoveTabIndicator(animate: false);
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         FlushPendingSliderSave();
         CancelPendingRecording(resumeHotkeys: true);
+        SizeChanged -= OnWindowSizeChangedForIndicator;
         AmbientBackdrop.DetachPointerTracking();
         try { _onnxDownloadCts?.Cancel(); } catch { }
         try { _onnxDownloadCts?.Dispose(); } catch { }
         _onnxDownloadCts = null;
+        try { _connTestCts?.Cancel(); } catch { }
+        try { _connTestCts?.Dispose(); } catch { }
+        _connTestCts = null;
         ThemeManager.Instance.ThemeChanged -= OnThemeChanged;
         _coordinator.ProfileChanged -= OnCoordinatorChanged;
         _coordinator.SettingsChanged -= OnCoordinatorSettingsChanged;
@@ -167,6 +187,18 @@ public partial class ControlCenterWindow : Window
                 ? $"当前附着：{_coordinator.AttachedTarget!.ProcessName} · 视图：{_coordinator.CurrentViewMode} · 收纳：{profile!.StowStrategy}"
                 : "未附着游戏 · 可预先调整全局快捷键与外观设置";
 
+            string dotBrushKey = !attached
+                ? "TextMutedBrush"
+                : _coordinator.SessionState.RunState == GhostGal.Core.Overlay.OverlayRunState.BossHidden
+                    ? "WarningBorderBrush"
+                    : _coordinator.CurrentViewMode == OverlayViewMode.TextDisguise
+                        ? "AccentBrush"
+                        : "SuccessDotBrush";
+            if (Resources.Contains(dotBrushKey))
+            {
+                HeaderStatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrushKey);
+            }
+
             // Tab 1: View & Stealth
             BtnModeFull.IsEnabled = attached;
             BtnModeCrop.IsEnabled = attached;
@@ -227,6 +259,8 @@ public partial class ControlCenterWindow : Window
                 ChkBossHideTarget.IsChecked = true;
             }
             RefreshGameActionRows();
+            RefreshGlossaryRows(profile, attached);
+            RefreshSavedProfilesList();
 
             // Tab 4: OCR, Translation & Disguise
             RefreshOcrAndTranslationTab(profile, attached);
@@ -400,12 +434,43 @@ public partial class ControlCenterWindow : Window
             {
                 int idx = Math.Max(0, MainTabs.SelectedIndex);
                 AmbientBackdrop.Nudge((idx - 2) * 26, -8 + ((idx % 2) * 14), durationMs: 300);
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => MoveTabIndicator(animate: true)));
                 if (MainTabs.SelectedItem is TabItem { Content: UIElement tabContent })
                 {
                     MotionHelper.PlaySlideFadeIn(tabContent, offsetY: 7, baseMs: 180);
                 }
             }
         }
+    }
+
+    private void MoveTabIndicator(bool animate)
+    {
+        if (TabIndicatorPill is null || MainTabs.SelectedItem is not TabItem tab || !tab.IsLoaded) return;
+        if (tab.ActualWidth <= 4) return;
+        try
+        {
+            var topLeft = tab.TransformToAncestor(MainTabs).Transform(new System.Windows.Point(0, 0));
+            double targetW = Math.Max(20, tab.ActualWidth - 36);
+            double targetX = topLeft.X + ((tab.ActualWidth - targetW) / 2.0);
+            double targetY = topLeft.Y + tab.ActualHeight - 4.0;
+            TabIndicatorShift.Y = targetY;
+
+            if (!animate || !MotionHelper.AnimationsEnabled || TabIndicatorPill.Opacity < 0.05)
+            {
+                TabIndicatorShift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+                TabIndicatorPill.BeginAnimation(WidthProperty, null);
+                TabIndicatorShift.X = targetX;
+                TabIndicatorPill.Width = targetW;
+                TabIndicatorPill.Opacity = 0.95;
+            }
+            else
+            {
+                MotionHelper.AnimateDouble(TabIndicatorShift, System.Windows.Media.TranslateTransform.XProperty, targetX, 210);
+                MotionHelper.AnimateDouble(TabIndicatorPill, WidthProperty, targetW, 210);
+                TabIndicatorPill.Opacity = 0.95;
+            }
+        }
+        catch { }
     }
 
     private void OnWindowPreviewKeyDown(object sender, WpfKeyEventArgs e)
@@ -603,6 +668,7 @@ public partial class ControlCenterWindow : Window
         float desatVal = (float)Math.Clamp(SliderDesaturation.Value / 100.0, 0.0, 1.0);
         double fontVal = Math.Clamp(Math.Round(SliderDisguiseFontSize.Value * 2.0) / 2.0, 10.0, 22.0);
         double lineVal = Math.Clamp(Math.Round(SliderDisguiseLineHeight.Value * 20.0) / 20.0, 1.0, 2.0);
+        byte ocrThreshVal = (byte)Math.Clamp((int)Math.Round(SliderOcrThreshold.Value), 40, 235);
 
         _coordinator.UpdateActiveProfile(p => p with
         {
@@ -611,6 +677,7 @@ public partial class ControlCenterWindow : Window
             DesaturationAmount = desatVal,
             DisguiseFontSize = fontVal,
             DisguiseLineHeight = lineVal,
+            OcrBinarizeThreshold = ocrThreshVal,
         });
     }
 
@@ -715,6 +782,183 @@ public partial class ControlCenterWindow : Window
         catch { }
     }
 
+    private void OnExportDiagnosticsClick(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.SaveFileDialog
+        {
+            Title = "导出脱敏诊断包",
+            Filter = "UTF-8 文本报告 (*.txt)|*.txt",
+            DefaultExt = "txt",
+            FileName = $"ghostgal-diagnostics-{DateTime.Now:yyyyMMdd-HHmm}.txt",
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        try
+        {
+            string bundle = _coordinator.BuildSanitizedDiagnosticBundle();
+            System.IO.File.WriteAllText(dlg.FileName, bundle, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            TxtFooter.Text = $"已导出脱敏诊断包：{System.IO.Path.GetFileName(dlg.FileName)}（零路径、零密钥）。";
+        }
+        catch (Exception ex)
+        {
+            TxtFooter.Text = $"导出诊断包失败：{GhostGal.Core.Diagnostics.PathSanitizer.SanitizeText(ex.Message)}";
+        }
+    }
+
+    private void RefreshGlossaryRows(GameProfile? profile, bool attached)
+    {
+        TxtGlossarySource.IsEnabled = attached;
+        TxtGlossaryTarget.IsEnabled = attached;
+        BtnAddGlossary.IsEnabled = attached;
+        var glossary = profile?.Glossary;
+        int count = glossary?.Count ?? 0;
+        TxtGlossaryHeader.Text = $"角色名 / 专有术语表（{count} 条，自动注入 OpenAI / Ollama 提示词并隔离缓存）";
+        if (glossary is null || glossary.Count == 0)
+        {
+            GlossaryRowsList.ItemsSource = Array.Empty<GlossaryRowItem>();
+            return;
+        }
+        GlossaryRowsList.ItemsSource = glossary
+            .OrderBy(k => k.Key, StringComparer.Ordinal)
+            .Select(k => new GlossaryRowItem(k.Key, k.Value, $"{k.Key}  ⇒  {k.Value}"))
+            .ToArray();
+    }
+
+    public void PrefillGlossaryEntry(string source, string suggestedTarget)
+    {
+        MainTabs.SelectedIndex = 2; // Tab 3: 游戏配置与按键映射
+        TxtGlossarySource.Text = source ?? string.Empty;
+        TxtGlossaryTarget.Text = suggestedTarget ?? string.Empty;
+        TxtFooter.Text = "已预填原文术语，请补充固定译名后点击「添加 / 更新」。";
+        TxtGlossaryTarget.Focus();
+    }
+
+    private void OnGlossaryInputTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtGlossarySourceHint is not null)
+        {
+            TxtGlossarySourceHint.Visibility = string.IsNullOrEmpty(TxtGlossarySource.Text) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (TxtGlossaryTargetHint is not null)
+        {
+            TxtGlossaryTargetHint.Visibility = string.IsNullOrEmpty(TxtGlossaryTarget.Text) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void OnAddGlossaryClick(object sender, RoutedEventArgs e)
+    {
+        if (_coordinator.ActiveProfile is null) return;
+        string src = TxtGlossarySource.Text;
+        string dst = TxtGlossaryTarget.Text;
+        if (string.IsNullOrWhiteSpace(src) || string.IsNullOrWhiteSpace(dst))
+        {
+            TxtFooter.Text = "请填写原文术语和固定译名后再添加。";
+            return;
+        }
+        bool added = _coordinator.UpsertGlossaryEntry(src, dst);
+        if (!added)
+        {
+            TxtFooter.Text = $"术语表已达上限 ({GameProfile.MaxGlossaryEntries} 条)，未能添加。";
+            return;
+        }
+        TxtGlossarySource.Clear();
+        TxtGlossaryTarget.Clear();
+        TxtFooter.Text = "术语表已更新（缓存键已自动隔离）。";
+    }
+
+    private void OnDeleteGlossaryClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is WpfButton btn && btn.Tag is string key)
+        {
+            _coordinator.RemoveGlossaryEntry(key);
+            TxtFooter.Text = "已删除术语表条目。";
+        }
+    }
+
+    private void RefreshSavedProfilesList()
+    {
+        var profiles = _coordinator.ProfileStore.LoadAll(out _);
+        SavedProfilesList.ItemsSource = profiles
+            .OrderBy(p => p.ExeFileName, StringComparer.OrdinalIgnoreCase)
+            .Select(p =>
+            {
+                string roiBadge = p.DialogueRoi.HasValue ? (p.SpeakerRoi.HasValue ? "双ROI" : "单ROI") : "无ROI";
+                int glossCount = p.Glossary?.Count ?? 0;
+                string preBadge = p.OcrPreprocessMode == OcrPreprocessMode.None ? string.Empty : $" · {p.OcrPreprocessMode}";
+                return new SavedProfileRowItem(p.ProfileKey, p.ExeFileName, $"{roiBadge} · 术语{glossCount}{preBadge}");
+            })
+            .ToArray();
+        BtnExportProfiles.IsEnabled = profiles.Count > 0;
+        BtnDeleteProfile.IsEnabled = profiles.Count > 0;
+        if (TxtProfilesEmptyHint is not null)
+        {
+            TxtProfilesEmptyHint.Visibility = profiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void OnExportProfilesClick(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.SaveFileDialog
+        {
+            Title = "导出无密钥游戏配置档",
+            Filter = "GhostGal 配置档 JSON (*.json)|*.json",
+            DefaultExt = "json",
+            FileName = $"ghostgal-profiles-{DateTime.Now:yyyyMMdd}.json",
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        try
+        {
+            string json = _coordinator.ExportProfilesJson([]);
+            System.IO.File.WriteAllText(dlg.FileName, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            TxtFooter.Text = $"已导出配置档至 {System.IO.Path.GetFileName(dlg.FileName)}（不含任何 API Key）。";
+        }
+        catch (Exception ex)
+        {
+            TxtFooter.Text = $"导出配置档失败：{GhostGal.Core.Diagnostics.PathSanitizer.SanitizeText(ex.Message)}";
+        }
+    }
+
+    private void OnImportProfilesClick(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.OpenFileDialog
+        {
+            Title = "导入 GhostGal 无密钥配置档 JSON",
+            Filter = "GhostGal 配置档 JSON (*.json)|*.json",
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        try
+        {
+            string json = System.IO.File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            int count = _coordinator.ImportProfilesJson(json);
+            TxtFooter.Text = $"已成功导入 {count} 个游戏配置档。";
+            RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            TxtFooter.Text = $"导入失败：{GhostGal.Core.Diagnostics.PathSanitizer.SanitizeText(ex.Message)}";
+        }
+    }
+
+    private void OnDeleteProfileClick(object sender, RoutedEventArgs e)
+    {
+        if (SavedProfilesList.SelectedItem is not SavedProfileRowItem row)
+        {
+            TxtFooter.Text = "请先在列表中选中一个配置档。";
+            return;
+        }
+        if (_coordinator.ActiveProfile is not null &&
+            string.Equals(_coordinator.ActiveProfile.ProfileKey, row.ProfileKey, StringComparison.OrdinalIgnoreCase))
+        {
+            TxtFooter.Text = "不能删除当前正在附着使用的配置档，请先解绑。";
+            return;
+        }
+        _coordinator.DeleteProfile(row.ProfileKey);
+        TxtFooter.Text = $"已删除配置档：{row.ExeFileName}。";
+        RefreshSavedProfilesList();
+    }
+
     private void OnEmergencyRestoreClick(object sender, RoutedEventArgs e)
     {
         var report = _coordinator.DetachAndRestore();
@@ -778,6 +1022,8 @@ public partial class ControlCenterWindow : Window
 
         ChkPeekAutoReturn.IsChecked = profile?.PeekAutoReturnOnClick ?? true;
         ChkPeekAutoReturn.IsEnabled = attached;
+        ChkStealthAutoHideButtons.IsChecked = profile?.StealthAutoHideButtons ?? false;
+        ChkStealthAutoHideButtons.IsEnabled = attached;
 
         SliderDisguiseFontSize.IsEnabled = attached;
         SliderDisguiseLineHeight.IsEnabled = attached;
@@ -815,6 +1061,22 @@ public partial class ControlCenterWindow : Window
         RadLangJa.IsEnabled = attached;
         RadLangEn.IsEnabled = attached;
 
+        OcrPreprocessMode preMode = profile?.OcrPreprocessMode ?? OcrPreprocessMode.None;
+        RadPreNone.IsChecked = preMode == OcrPreprocessMode.None;
+        RadPreContrast.IsChecked = preMode == OcrPreprocessMode.HighContrast;
+        RadPreInvert.IsChecked = preMode == OcrPreprocessMode.AutoInvert;
+        RadPreBinarize.IsChecked = preMode == OcrPreprocessMode.Binarize;
+        RadPreNone.IsEnabled = attached;
+        RadPreContrast.IsEnabled = attached;
+        RadPreInvert.IsEnabled = attached;
+        RadPreBinarize.IsEnabled = attached;
+        SliderOcrThreshold.IsEnabled = attached && preMode == OcrPreprocessMode.Binarize;
+        if (profile is not null && !_pendingSliderSave)
+        {
+            SliderOcrThreshold.Value = profile.OcrBinarizeThreshold;
+            TxtOcrThresholdValue.Text = profile.OcrBinarizeThreshold.ToString();
+        }
+
         var installedWinRt = WinRtOcrEngine.GetInstalledLanguageTags();
         TxtWinRtLangs.Text = installedWinRt.Count > 0
             ? $"系统已安装 WinRT OCR 语言包：{string.Join(", ", installedWinRt)}"
@@ -849,6 +1111,11 @@ public partial class ControlCenterWindow : Window
             ChkUseContext.IsChecked = cfg.UseContext;
             SliderContextWindow.Value = cfg.ContextWindowSize;
             TxtContextWindowValue.Text = $"{cfg.ContextWindowSize}句";
+            TxtCustomSystemPrompt.Text = cfg.CustomSystemPrompt ?? string.Empty;
+            SelectFallbackProviderCombo(cfg.FallbackProvider);
+            TxtFallbackEndpointUrl.Text = cfg.FallbackEndpointUrl ?? string.Empty;
+            TxtFallbackModelId.Text = cfg.FallbackModelId ?? string.Empty;
+            UpdateFallbackFieldsEnabled(cfg.FallbackProvider);
         }
 
         UpdateSecretStatusDisplay(_hasUnsavedTranslationDraft ? GetSelectedTranslationProvider() : cfg.Provider);
@@ -899,6 +1166,32 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
         bool autoRet = ChkPeekAutoReturn.IsChecked == true;
         _coordinator.UpdateActiveProfile(p => p with { PeekAutoReturnOnClick = autoRet });
+    }
+
+    private void OnStealthAutoHideButtonsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        bool autoHide = ChkStealthAutoHideButtons.IsChecked == true;
+        _coordinator.UpdateActiveProfile(p => p with { StealthAutoHideButtons = autoHide });
+    }
+
+    private void OnOcrPreprocessChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        OcrPreprocessMode mode = RadPreContrast.IsChecked == true ? OcrPreprocessMode.HighContrast
+            : RadPreInvert.IsChecked == true ? OcrPreprocessMode.AutoInvert
+            : RadPreBinarize.IsChecked == true ? OcrPreprocessMode.Binarize
+            : OcrPreprocessMode.None;
+        SliderOcrThreshold.IsEnabled = mode == OcrPreprocessMode.Binarize;
+        _coordinator.UpdateActiveProfile(p => p with { OcrPreprocessMode = mode });
+    }
+
+    private void OnOcrThresholdChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtOcrThresholdValue is null) return;
+        byte val = (byte)Math.Clamp((int)Math.Round(e.NewValue), 40, 235);
+        TxtOcrThresholdValue.Text = val.ToString();
+        ScheduleDebouncedSliderSave();
     }
 
     private void OnDisguiseFontSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -952,6 +1245,7 @@ public partial class ControlCenterWindow : Window
             DisguiseLineHeight = GameProfile.DefaultDisguiseLineHeight,
             CustomDisguiseHeaderTitle = null,
             CustomDisguiseStatusText = null,
+            StealthAutoHideButtons = false,
         });
         TxtFooter.Text = "已恢复当前皮肤默认伪装排版与假标题。";
         RefreshAll();
@@ -1095,13 +1389,94 @@ public partial class ControlCenterWindow : Window
         if (!_suppressControlEvents) _hasUnsavedTranslationDraft = true;
     }
 
-    private void OnSaveTranslationClick(object sender, RoutedEventArgs e)
+    private TranslationProviderId GetSelectedFallbackProvider()
     {
-        _hasUnsavedTranslationDraft = false;
-        var prov = GetSelectedTranslationProvider();
+        if (CmbFallbackProvider?.SelectedItem is ComboBoxItem item &&
+            item.Tag is string tag &&
+            Enum.TryParse<TranslationProviderId>(tag, out var id))
+        {
+            return id;
+        }
+        return TranslationProviderId.None;
+    }
+
+    private void SelectFallbackProviderCombo(TranslationProviderId provider)
+    {
+        string targetTag = provider.ToString();
+        foreach (var obj in CmbFallbackProvider.Items)
+        {
+            if (obj is ComboBoxItem item && string.Equals(item.Tag as string, targetTag, StringComparison.Ordinal))
+            {
+                CmbFallbackProvider.SelectedItem = item;
+                return;
+            }
+        }
+        CmbFallbackProvider.SelectedIndex = 0;
+    }
+
+    private void UpdateFallbackFieldsEnabled(TranslationProviderId fallback)
+    {
+        bool enabled = fallback != TranslationProviderId.None;
+        TxtFallbackEndpointUrl.IsEnabled = enabled;
+        TxtFallbackModelId.IsEnabled = enabled;
+    }
+
+    private void OnFallbackProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressControlEvents || TxtFallbackEndpointUrl is null || TxtFallbackModelId is null) return;
+        _hasUnsavedTranslationDraft = true;
+        var fb = GetSelectedFallbackProvider();
+        var primary = GetSelectedTranslationProvider();
+        UpdateFallbackFieldsEnabled(fb);
+        if (fb != TranslationProviderId.None && fb == primary)
+        {
+            TxtFooter.Text = "提示：备选回退后端与主后端相同，保存时将自动视为「无回退」。";
+        }
+
+        if (fb != TranslationProviderId.None)
+        {
+            string curUrl = TxtFallbackEndpointUrl.Text.Trim();
+            bool isKnownDefaultUrl =
+                string.IsNullOrEmpty(curUrl) ||
+                curUrl.Equals("https://api.openai.com/v1/chat/completions", StringComparison.OrdinalIgnoreCase) ||
+                curUrl.Equals("https://api-free.deepl.com/v2/translate", StringComparison.OrdinalIgnoreCase) ||
+                curUrl.Equals("https://api.deepl.com/v2/translate", StringComparison.OrdinalIgnoreCase) ||
+                curUrl.Equals("http://127.0.0.1:11434/api/chat", StringComparison.OrdinalIgnoreCase);
+
+            if (isKnownDefaultUrl)
+            {
+                TxtFallbackEndpointUrl.Text = fb switch
+                {
+                    TranslationProviderId.DeepL => "https://api-free.deepl.com/v2/translate",
+                    TranslationProviderId.Ollama => "http://127.0.0.1:11434/api/chat",
+                    _ => "https://api.openai.com/v1/chat/completions",
+                };
+            }
+
+            string curModel = TxtFallbackModelId.Text.Trim();
+            bool isKnownDefaultModel =
+                string.IsNullOrEmpty(curModel) ||
+                curModel.Equals("gpt-4o-mini", StringComparison.OrdinalIgnoreCase) ||
+                curModel.Equals("deepl-v2", StringComparison.OrdinalIgnoreCase) ||
+                curModel.Equals("qwen2.5:7b", StringComparison.OrdinalIgnoreCase);
+
+            if (isKnownDefaultModel)
+            {
+                TxtFallbackModelId.Text = fb switch
+                {
+                    TranslationProviderId.DeepL => "deepl-v2",
+                    TranslationProviderId.Ollama => "qwen2.5:7b",
+                    _ => "gpt-4o-mini",
+                };
+            }
+        }
+    }
+
+    private TranslationProviderConfig BuildDraftTranslationConfig()
+    {
         var cur = _coordinator.CurrentSettings.EffectiveTranslationConfig;
-        var next = new TranslationProviderConfig(
-            Provider: prov,
+        return new TranslationProviderConfig(
+            Provider: GetSelectedTranslationProvider(),
             EndpointUrl: TxtEndpointUrl.Text,
             ModelId: TxtModelId.Text,
             PromptVersion: TxtPromptVersion.Text,
@@ -1109,15 +1484,74 @@ public partial class ControlCenterWindow : Window
             TargetLang: TxtTargetLang.Text,
             ContextWindowSize: (int)Math.Round(SliderContextWindow.Value),
             UseContext: ChkUseContext.IsChecked == true,
-            TimeoutMs: cur.TimeoutMs).Normalize();
+            TimeoutMs: cur.TimeoutMs,
+            CustomSystemPrompt: TxtCustomSystemPrompt.Text,
+            FallbackProvider: GetSelectedFallbackProvider(),
+            FallbackEndpointUrl: TxtFallbackEndpointUrl.Text,
+            FallbackModelId: TxtFallbackModelId.Text).Normalize();
+    }
+
+    private void OnSaveTranslationClick(object sender, RoutedEventArgs e)
+    {
+        _hasUnsavedTranslationDraft = false;
+        var next = BuildDraftTranslationConfig();
+        var prov = next.Provider;
 
         string? newKey = string.IsNullOrWhiteSpace(PwdApiKey.Password) ? null : PwdApiKey.Password.Trim();
         _coordinator.UpdateTranslationConfig(next, newApiKey: newKey, clearApiKey: false);
         PwdApiKey.Clear();
         TxtFooter.Text = newKey is not null
             ? $"翻译配置已保存，API Key 已通过 Windows DPAPI 加密存储。"
-            : $"翻译配置已保存（后端：{prov}）。";
+            : $"翻译配置已保存（后端：{prov}，回退：{next.FallbackProvider}）。";
         RefreshAll();
+    }
+
+    private async void OnTestTranslationClick(object sender, RoutedEventArgs e)
+    {
+        if (_connTestCts is not null) return;
+        var localCts = new CancellationTokenSource();
+        _connTestCts = localCts;
+        BtnTestTranslation.IsEnabled = false;
+        TestResultBanner.Visibility = Visibility.Visible;
+        TestResultBanner.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        TxtTranslationTestResult.SetResourceReference(ForegroundProperty, "TextSecondaryBrush");
+        TxtTranslationTestResult.Text = "正在测试翻译连接...";
+        try
+        {
+            var draft = BuildDraftTranslationConfig();
+            string? transientKey = string.IsNullOrWhiteSpace(PwdApiKey.Password) ? null : PwdApiKey.Password.Trim();
+            var res = await _coordinator.TestTranslationConnectionAsync(draft, transientKey, localCts.Token);
+            if (!IsLoaded) return;
+            if (res.Succeeded)
+            {
+                string fgKey = res.UsedFallback ? "WarningSubtleTextBrush" : "SuccessFgBrush";
+                string bdKey = res.UsedFallback ? "WarningBorderBrush" : "SuccessDotBrush";
+                TestResultBanner.SetResourceReference(Border.BorderBrushProperty, bdKey);
+                TxtTranslationTestResult.SetResourceReference(ForegroundProperty, fgKey);
+                string badge = res.UsedFallback ? $"[Fallback] {res.FallbackNote} · " : string.Empty;
+                TxtTranslationTestResult.Text = $"✓ {badge}{res.ElapsedMs}ms · 预览：{res.TranslatedPreview}";
+            }
+            else
+            {
+                TestResultBanner.SetResourceReference(Border.BorderBrushProperty, "DangerBorderBrush");
+                TxtTranslationTestResult.SetResourceReference(ForegroundProperty, "DangerFgBrush");
+                TxtTranslationTestResult.Text = $"✗ {res.ElapsedMs}ms · {res.ErrorMessage}";
+            }
+            MotionHelper.PlaySlideFadeIn(TestResultBanner, offsetY: 5, baseMs: 160);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded) TxtTranslationTestResult.Text = "连接测试已取消。";
+        }
+        finally
+        {
+            if (ReferenceEquals(_connTestCts, localCts))
+            {
+                _connTestCts = null;
+            }
+            localCts.Dispose();
+            if (IsLoaded) BtnTestTranslation.IsEnabled = true;
+        }
     }
 
     private void OnClearApiKeyClick(object sender, RoutedEventArgs e)

@@ -119,7 +119,7 @@ public partial class TargetPickerWindow : Window
     {
         if (SearchBarBorder is null) return;
         bool focused = TxtSearch.IsKeyboardFocused;
-        SearchBarBorder.BorderBrush = (MediaBrush)Resources[focused ? "AccentBrush" : "BorderSubtleBrush"];
+        SearchBarBorder.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, focused ? "AccentBrush" : "BorderSubtleBrush");
     }
 
     private void OnCoordinatorWarningChanged(string? _)

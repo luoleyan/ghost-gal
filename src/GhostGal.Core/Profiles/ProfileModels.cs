@@ -139,10 +139,16 @@ public sealed record GameProfile(
     double DisguiseFontSize = 12.5,
     double DisguiseLineHeight = 1.35,
     string? CustomDisguiseHeaderTitle = null,
-    string? CustomDisguiseStatusText = null)
+    string? CustomDisguiseStatusText = null,
+    Dictionary<string, string>? Glossary = null,
+    bool StealthAutoHideButtons = false,
+    OcrPreprocessMode OcrPreprocessMode = OcrPreprocessMode.None,
+    byte OcrBinarizeThreshold = 160)
 {
     public const double DefaultDisguiseFontSize = 12.5;
     public const double DefaultDisguiseLineHeight = 1.35;
+    public const byte DefaultOcrBinarizeThreshold = 160;
+    public const int MaxGlossaryEntries = 200;
 
     public static GameProfile CreateDefault(
         string profileKey,
@@ -170,7 +176,11 @@ public sealed record GameProfile(
             DisguiseFontSize: DefaultDisguiseFontSize,
             DisguiseLineHeight: DefaultDisguiseLineHeight,
             CustomDisguiseHeaderTitle: null,
-            CustomDisguiseStatusText: null);
+            CustomDisguiseStatusText: null,
+            Glossary: new Dictionary<string, string>(),
+            StealthAutoHideButtons: false,
+            OcrPreprocessMode: OcrPreprocessMode.None,
+            OcrBinarizeThreshold: DefaultOcrBinarizeThreshold);
 
     public GameProfile Normalize()
     {
@@ -200,10 +210,30 @@ public sealed record GameProfile(
             }
         }
 
+        var cleanGlossary = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (Glossary is not null)
+        {
+            foreach (var kvp in Glossary)
+            {
+                if (cleanGlossary.Count >= MaxGlossaryEntries) break;
+                string? key = SanitizeSingleLine(kvp.Key, maxLength: 64);
+                string? val = SanitizeSingleLine(kvp.Value, maxLength: 64);
+                if (key is not null && val is not null)
+                {
+                    cleanGlossary[key] = val;
+                }
+            }
+        }
+
+        byte threshold = Math.Clamp(OcrBinarizeThreshold, (byte)40, (byte)235);
+
+        string rawExeName = string.IsNullOrWhiteSpace(ExeFileName) ? "unknown.exe" : Path.GetFileName(ExeFileName.Trim());
+        string safeExeName = SanitizeSingleLine(rawExeName, maxLength: 128) ?? "unknown.exe";
+
         return this with
         {
-            ProfileKey = string.IsNullOrWhiteSpace(ProfileKey) ? ProfileKeyHelper.ComputeExeHash(ExeFileName) : ProfileKey.Trim().ToLowerInvariant(),
-            ExeFileName = string.IsNullOrWhiteSpace(ExeFileName) ? "unknown.exe" : ExeFileName.Trim(),
+            ProfileKey = string.IsNullOrWhiteSpace(ProfileKey) ? ProfileKeyHelper.ComputeExeHash(safeExeName) : ProfileKey.Trim().ToLowerInvariant(),
+            ExeFileName = safeExeName,
             ModeBounds = bounds,
             NormalAlpha = normal,
             DodgedAlpha = dodged,
@@ -215,6 +245,8 @@ public sealed record GameProfile(
             DisguiseLineHeight = lineHeight,
             CustomDisguiseHeaderTitle = SanitizeSingleLine(CustomDisguiseHeaderTitle, maxLength: 80),
             CustomDisguiseStatusText = SanitizeSingleLine(CustomDisguiseStatusText, maxLength: 60),
+            Glossary = cleanGlossary,
+            OcrBinarizeThreshold = threshold,
         };
     }
 

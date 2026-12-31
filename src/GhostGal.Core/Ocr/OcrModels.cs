@@ -36,6 +36,14 @@ public enum DisguiseSkinKind
     MinimalReader = 2,
 }
 
+public enum OcrPreprocessMode
+{
+    None = 0,
+    HighContrast = 1,
+    AutoInvert = 2,
+    Binarize = 3,
+}
+
 public sealed record RoiFrameBitmap(
     byte[] BgraPixels,
     int Width,

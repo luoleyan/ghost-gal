@@ -45,6 +45,8 @@ public partial class FluentAmbientBackdrop : System.Windows.Controls.UserControl
         MotionHelper.AnimateDouble(GlowPrimaryShift, TranslateTransform.YProperty, offsetY, durationMs);
         MotionHelper.AnimateDouble(GlowSecondaryShift, TranslateTransform.XProperty, -offsetX * 0.85, durationMs);
         MotionHelper.AnimateDouble(GlowSecondaryShift, TranslateTransform.YProperty, -offsetY * 0.85, durationMs);
+        MotionHelper.AnimateDouble(GlowTertiaryShift, TranslateTransform.XProperty, offsetX * 0.52, durationMs + 40);
+        MotionHelper.AnimateDouble(GlowTertiaryShift, TranslateTransform.YProperty, -offsetY * 0.36, durationMs + 40);
     }
 
     public void PlayThemeCrossfade()
@@ -76,6 +78,8 @@ public partial class FluentAmbientBackdrop : System.Windows.Controls.UserControl
         MotionHelper.AnimateDouble(GlowPrimaryShift, TranslateTransform.YProperty, parallax.Y, 260);
         MotionHelper.AnimateDouble(GlowSecondaryShift, TranslateTransform.XProperty, -parallax.X * 0.78, 260);
         MotionHelper.AnimateDouble(GlowSecondaryShift, TranslateTransform.YProperty, -parallax.Y * 0.78, 260);
+        MotionHelper.AnimateDouble(GlowTertiaryShift, TranslateTransform.XProperty, parallax.X * 0.35, 320);
+        MotionHelper.AnimateDouble(GlowTertiaryShift, TranslateTransform.YProperty, parallax.Y * 0.25, 320);
     }
 
     private void OnHostPointerLeave(object sender, System.Windows.Input.MouseEventArgs e)

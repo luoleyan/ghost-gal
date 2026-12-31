@@ -20,9 +20,7 @@ public sealed class OpenAiCompatibleProvider(HttpClient httpClient, ISecretStore
         }
         string apiKey = rawKey.Trim();
 
-        string systemPrompt = $"You are a concise Galgame visual novel translator ({cfg.PromptVersion}). " +
-                              $"Translate the latest dialogue line naturally from {cfg.SourceLang} to {cfg.TargetLang}. " +
-                              "Output ONLY the translated dialogue text with no explanations or quotes.";
+        string systemPrompt = TranslationPromptBuilder.BuildSystemPrompt(cfg, request.Glossary);
 
         var messages = new List<object> { new { role = "system", content = systemPrompt } };
         if (cfg.UseContext && request.RecentContext.Count > 0)

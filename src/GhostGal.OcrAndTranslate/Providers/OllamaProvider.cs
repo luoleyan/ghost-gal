@@ -15,14 +15,17 @@ public sealed class OllamaProvider(HttpClient httpClient) : ITranslationBackend
         string endpoint = cfg.EndpointUrl;
         string model = cfg.ModelId;
 
-        string systemPrompt = $"Translate visual novel dialogue ({cfg.PromptVersion}) naturally from {cfg.SourceLang} to {cfg.TargetLang}. Output ONLY the translated line.";
+        string systemPrompt = TranslationPromptBuilder.BuildSystemPrompt(cfg, request.Glossary);
         var messages = new List<object> { new { role = "system", content = systemPrompt } };
         if (cfg.UseContext && request.RecentContext.Count > 0)
         {
             string ctxBlock = string.Join('\n', request.RecentContext.TakeLast(Math.Max(1, cfg.ContextWindowSize)));
             messages.Add(new { role = "user", content = $"Context:\n{ctxBlock}" });
         }
-        messages.Add(new { role = "user", content = request.SourceText });
+        string linePrompt = string.IsNullOrWhiteSpace(request.Speaker)
+            ? request.SourceText
+            : $"[{request.Speaker}] {request.SourceText}";
+        messages.Add(new { role = "user", content = linePrompt });
 
         string json = JsonSerializer.Serialize(new
         {

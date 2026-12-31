@@ -67,6 +67,27 @@
         </Ellipse.Fill>
       </Ellipse>
 
+      <!-- Subtle third ambient refraction glow behind main workspace center (GPU-cached, 0% idle CPU) -->
+      <Ellipse x:Name="AmbientGlowTertiary"
+               Width="440"
+               Height="260"
+               Canvas.Left="220"
+               Canvas.Top="140"
+               Opacity="0.42">
+        <Ellipse.CacheMode>
+          <BitmapCache EnableClearType="False" SnapsToDevicePixels="False" />
+        </Ellipse.CacheMode>
+        <Ellipse.RenderTransform>
+          <TranslateTransform x:Name="GlowTertiaryShift" X="0" Y="0" />
+        </Ellipse.RenderTransform>
+        <Ellipse.Fill>
+          <RadialGradientBrush>
+            <GradientStop Color="{DynamicResource SpotlightGlowColor}" Offset="0" />
+            <GradientStop Color="#00000000" Offset="0.75" />
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+
       <!-- Subtle pointer-tracking glass spotlight (GPU-cached, fades to 0 when pointer exits window) -->
       <Ellipse x:Name="PointerSpotlight"
                Width="300"

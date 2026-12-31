@@ -41,8 +41,24 @@ public sealed class TranslationProviderFactory : IDisposable
         }
     }
 
+    public ISecretStore SecretStore => _secretStore;
+
+    public TranslationProviderFactory CreateWithSecretStore(ISecretStore overrideStore) =>
+        new(overrideStore, _httpClient);
+
     public ITranslationBackend Create(TranslationProviderConfig config) =>
-        config.Provider switch
+        CreateByProvider(config.Provider);
+
+    public ITranslationBackend? CreateFallback(TranslationProviderConfig config)
+    {
+        var norm = config.Normalize();
+        return norm.FallbackProvider == TranslationProviderId.None
+            ? null
+            : CreateByProvider(norm.FallbackProvider);
+    }
+
+    private ITranslationBackend CreateByProvider(TranslationProviderId provider) =>
+        provider switch
         {
             TranslationProviderId.OpenAiCompatible => new OpenAiCompatibleProvider(_httpClient, _secretStore),
             TranslationProviderId.DeepL => new DeepLProvider(_httpClient, _secretStore),
