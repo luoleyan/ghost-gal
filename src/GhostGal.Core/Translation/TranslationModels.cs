@@ -20,8 +20,14 @@ public sealed record TranslationProviderConfig(
     string TargetLang,
     int ContextWindowSize,
     bool UseContext,
-    int TimeoutMs)
+    int TimeoutMs,
+    string? CustomSystemPrompt = null,
+    TranslationProviderId FallbackProvider = TranslationProviderId.None,
+    string? FallbackEndpointUrl = null,
+    string? FallbackModelId = null)
 {
+    public const int MaxCustomPromptLength = 600;
+
     public static TranslationProviderConfig CreateDefault() =>
         new(
             Provider: TranslationProviderId.None,
@@ -32,22 +38,31 @@ public sealed record TranslationProviderConfig(
             TargetLang: "zh-CN",
             ContextWindowSize: 3,
             UseContext: true,
-            TimeoutMs: 8000);
+            TimeoutMs: 8000,
+            CustomSystemPrompt: null,
+            FallbackProvider: TranslationProviderId.None,
+            FallbackEndpointUrl: null,
+            FallbackModelId: null);
 
     public TranslationProviderConfig Normalize()
     {
-        string defaultEndpoint = Provider switch
+        var (defaultEndpoint, defaultModel) = GetDefaultsForProvider(Provider);
+        var effectiveFallback = FallbackProvider == Provider
+            ? TranslationProviderId.None
+            : FallbackProvider;
+
+        string? fallbackEndpoint = null;
+        string? fallbackModel = null;
+        if (effectiveFallback != TranslationProviderId.None)
         {
-            TranslationProviderId.DeepL => string.Empty,
-            TranslationProviderId.Ollama => "http://127.0.0.1:11434/api/chat",
-            _ => "https://api.openai.com/v1/chat/completions",
-        };
-        string defaultModel = Provider switch
-        {
-            TranslationProviderId.DeepL => "deepl-v2",
-            TranslationProviderId.Ollama => "qwen2.5:7b",
-            _ => "gpt-4o-mini",
-        };
+            var (fbDefaultEndpoint, fbDefaultModel) = GetDefaultsForProvider(effectiveFallback);
+            fallbackEndpoint = string.IsNullOrWhiteSpace(FallbackEndpointUrl)
+                ? fbDefaultEndpoint
+                : FallbackEndpointUrl.Trim();
+            fallbackModel = string.IsNullOrWhiteSpace(FallbackModelId)
+                ? fbDefaultModel
+                : FallbackModelId.Trim();
+        }
 
         return this with
         {
@@ -58,7 +73,50 @@ public sealed record TranslationProviderConfig(
             TargetLang = string.IsNullOrWhiteSpace(TargetLang) ? "zh-CN" : TargetLang.Trim(),
             ContextWindowSize = Math.Clamp(ContextWindowSize, 0, 8),
             TimeoutMs = Math.Clamp(TimeoutMs, 1500, 60000),
+            CustomSystemPrompt = SanitizeMultilinePrompt(CustomSystemPrompt, MaxCustomPromptLength),
+            FallbackProvider = effectiveFallback,
+            FallbackEndpointUrl = fallbackEndpoint,
+            FallbackModelId = fallbackModel,
         };
+    }
+
+    public TranslationProviderConfig BuildFallbackConfig()
+    {
+        var norm = Normalize();
+        return (norm with
+        {
+            Provider = norm.FallbackProvider,
+            EndpointUrl = norm.FallbackEndpointUrl ?? string.Empty,
+            ModelId = norm.FallbackModelId ?? string.Empty,
+            FallbackProvider = TranslationProviderId.None,
+            FallbackEndpointUrl = null,
+            FallbackModelId = null,
+        }).Normalize();
+    }
+
+    public static (string Endpoint, string Model) GetDefaultsForProvider(TranslationProviderId provider) =>
+        provider switch
+        {
+            TranslationProviderId.DeepL => (string.Empty, "deepl-v2"),
+            TranslationProviderId.Ollama => ("http://127.0.0.1:11434/api/chat", "qwen2.5:7b"),
+            _ => ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+        };
+
+    private static string? SanitizeMultilinePrompt(string? prompt, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(prompt)) return null;
+        string normalized = prompt.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var sb = new StringBuilder(Math.Min(normalized.Length, maxLength));
+        foreach (char ch in normalized)
+        {
+            if (ch == '\n' || ch == '\t' || !char.IsControl(ch))
+            {
+                sb.Append(ch);
+                if (sb.Length >= maxLength) break;
+            }
+        }
+        string trimmed = sb.ToString().Trim();
+        return trimmed.Length == 0 ? null : trimmed;
     }
 }
 
@@ -67,7 +125,8 @@ public sealed record TranslationRequest(
     string SourceText,
     string? Speaker,
     IReadOnlyList<string> RecentContext,
-    TranslationProviderConfig Config);
+    TranslationProviderConfig Config,
+    IReadOnlyDictionary<string, string>? Glossary = null);
 
 public sealed record TranslationOutcome(
     long SequenceId,
@@ -76,7 +135,9 @@ public sealed record TranslationOutcome(
     bool Succeeded,
     bool FromCache,
     long ElapsedMs,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    bool UsedFallback = false,
+    string? FallbackNote = null);
 
 public interface ITranslationBackend
 {
@@ -97,7 +158,9 @@ public static class TranslationCacheKey
         string targetLang,
         string normalizedText,
         IReadOnlyList<string> recentContext,
-        bool useContext)
+        bool useContext,
+        string? customSystemPrompt = null,
+        IReadOnlyDictionary<string, string>? glossary = null)
     {
         string contextHash = "none";
         if (useContext && recentContext.Count > 0)
@@ -111,10 +174,30 @@ public static class TranslationCacheKey
             contextHash = Sha256Hex(sb.ToString());
         }
 
+        string promptHash = string.IsNullOrWhiteSpace(customSystemPrompt)
+            ? "default"
+            : Sha256Hex(customSystemPrompt.Trim());
+
+        string glossaryHash = "none";
+        if (glossary is not null && glossary.Count > 0)
+        {
+            var gsb = new StringBuilder();
+            foreach (var kvp in glossary.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                string gk = kvp.Key.Trim();
+                string gv = kvp.Value.Trim();
+                gsb.Append(gk.Length).Append(':').Append(gk).Append('\u001E')
+                   .Append(gv.Length).Append(':').Append(gv).Append('\u001D');
+            }
+            glossaryHash = Sha256Hex(gsb.ToString());
+        }
+
         string composite = string.Join('\u001F',
             providerId.Trim().ToLowerInvariant(),
             modelId.Trim(),
             promptVersion.Trim(),
+            promptHash,
+            glossaryHash,
             sourceLang.Trim().ToLowerInvariant(),
             targetLang.Trim().ToLowerInvariant(),
             DialogueStabilizer.NormalizeText(normalizedText),
