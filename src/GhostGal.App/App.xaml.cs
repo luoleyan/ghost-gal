@@ -73,6 +73,8 @@ public partial class App : System.Windows.Application
         _tray.ControlCenterRequested += ShowControlCenterWindow;
         _tray.NextCornerRequested += () => _coordinator.TeleportToNextCorner();
         _tray.ToggleDisguiseRequested += () => _coordinator.ToggleTextDisguiseViewMode();
+        _tray.SwitchViewModeRequested += mode => _coordinator.TrySwitchViewMode(mode);
+        _tray.ToggleMuteRequested += () => _coordinator.ToggleTargetMute();
         _tray.PeekVisualRequested += () => _coordinator.TogglePeekVisual();
         _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
         _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
@@ -88,8 +90,15 @@ public partial class App : System.Windows.Application
 
         _coordinator.RoiCropRequested += ShowRoiCropEditor;
         _coordinator.ControlCenterRequested += ShowControlCenterWindow;
+        _coordinator.QuickGlossaryAddRequested += (src, suggested) =>
+        {
+            ShowControlCenterWindow();
+            _controlCenter?.PrefillGlossaryEntry(src, suggested);
+        };
         _coordinator.RunStateChanged += OnCoordinatorRunStateChanged;
         _coordinator.ViewModeChanged += _ => SyncTrayVisualState();
+        _coordinator.ClickThroughChanged += _ => SyncTrayVisualState();
+        _coordinator.MuteChanged += _ => SyncTrayVisualState();
 
         _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
         _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
@@ -105,6 +114,11 @@ public partial class App : System.Windows.Application
             _coordinator.SessionState.RunState,
             _coordinator.CurrentViewMode);
         _tray.UpdateVisualState(state, _coordinator.AttachedTarget?.ProcessName);
+        _tray.UpdateMenuStates(
+            runState: _coordinator.SessionState.RunState,
+            clickThrough: _coordinator.SessionState.ClickThroughEnabled,
+            muted: _coordinator.IsTargetMuted,
+            viewMode: _coordinator.CurrentViewMode);
     }
 
     private void ShowPickerWindow()

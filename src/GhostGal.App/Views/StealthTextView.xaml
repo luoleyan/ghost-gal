@@ -29,7 +29,10 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Grid x:Name="RootSurface" Background="{DynamicResource WindowBaseBrush}">
+  <Grid x:Name="RootSurface"
+        Background="{DynamicResource WindowBaseBrush}"
+        MouseEnter="OnSurfaceMouseEnter"
+        MouseLeave="OnSurfaceMouseLeave">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -45,7 +48,7 @@
             BorderThickness="0,0,0,1"
             Padding="10,4">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <StackPanel x:Name="HeaderActionPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="BtnHistoryToggle"
                   Content="历史 (0)"
                   Style="{StaticResource GhostChromeButtonStyle}"
@@ -162,7 +165,19 @@
                     Margin="0,0,0,5"
                     Cursor="Hand"
                     MouseLeftButtonUp="OnLineMouseUp"
-                    Tag="{Binding CopyText}">
+                    ContextMenuOpening="OnLineContextMenuOpening"
+                    Tag="{Binding}">
+              <Border.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="复制本条" Click="OnContextCopyRowClick" />
+                  <MenuItem Header="复制原文" Click="OnContextCopyOriginalClick" />
+                  <MenuItem Header="复制译文" Click="OnContextCopyTranslationClick" />
+                  <Separator />
+                  <MenuItem Header="强制重译该句" Click="OnContextRetranslateClick" />
+                  <MenuItem Header="将角色名加入术语表..." Click="OnContextAddSpeakerGlossaryClick" />
+                  <MenuItem Header="以原文预填术语表..." Click="OnContextAddOriginalGlossaryClick" />
+                </ContextMenu>
+              </Border.ContextMenu>
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />

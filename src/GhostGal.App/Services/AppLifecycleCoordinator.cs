@@ -110,10 +110,14 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public int CallbacksObservedAfterLastPause => _wgc.CallbacksExecutedAfterPause;
     public string? ActiveWarning => _warnings.FormatCombined();
 
+    public bool IsTargetMuted => _isMutedUi;
     public event Action<string?>? WarningChanged;
     public event Action<OverlayRunState>? RunStateChanged;
+    public event Action<bool>? ClickThroughChanged;
+    public event Action<bool>? MuteChanged;
     public event Action? RoiCropRequested;
     public event Action? ControlCenterRequested;
+    public event Action<string, string>? QuickGlossaryAddRequested;
     public event Action<OverlayViewMode>? ViewModeChanged;
     public event Action<GameProfile?>? ProfileChanged;
     public event Action<AppSettings>? SettingsChanged;
@@ -180,8 +184,18 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
         _translationFactory = new TranslationProviderFactory(_secretStore);
         _hasTranslationOverride = translationBackendOverride is not null;
-        var initialBackend = translationBackendOverride ?? _translationFactory.Create(_currentSettings.EffectiveTranslationConfig);
-        _translationCoordinator = new TranslationCoordinator(initialBackend, cacheCapacity: 512);
+        var initialCfg = _currentSettings.EffectiveTranslationConfig;
+        var initialBackend = translationBackendOverride ?? _translationFactory.Create(initialCfg);
+        _translationCoordinator = new TranslationCoordinator(
+            initialBackend,
+            cacheCapacity: 512,
+            providerId: _hasTranslationOverride ? null : initialCfg.Provider);
+        if (!_hasTranslationOverride)
+        {
+            _translationCoordinator.UpdateFallbackBackend(
+                _translationFactory.CreateFallback(initialCfg),
+                initialCfg.FallbackProvider == TranslationProviderId.None ? null : initialCfg.FallbackProvider);
+        }
         _translationCoordinator.Completed += OnTranslationCompleted;
 
         _wgc.TargetClosed += OnCapturedTargetClosed;
@@ -226,6 +240,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             }
         }
 
+        var prevCfg = _currentSettings.EffectiveTranslationConfig;
         _currentSettings = _currentSettings with { TranslationConfig = normalized };
         try
         {
@@ -238,7 +253,19 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
         if (!_hasTranslationOverride)
         {
-            _translationCoordinator.UpdateBackend(_translationFactory.Create(normalized));
+            bool routingChanged =
+                prevCfg.Provider != normalized.Provider ||
+                !string.Equals(prevCfg.EndpointUrl, normalized.EndpointUrl, StringComparison.Ordinal) ||
+                prevCfg.FallbackProvider != normalized.FallbackProvider ||
+                !string.Equals(prevCfg.FallbackEndpointUrl, normalized.FallbackEndpointUrl, StringComparison.Ordinal);
+            if (routingChanged)
+            {
+                _translationCoordinator.CancelInFlight();
+            }
+            _translationCoordinator.UpdateBackend(_translationFactory.Create(normalized), normalized.Provider);
+            _translationCoordinator.UpdateFallbackBackend(
+                _translationFactory.CreateFallback(normalized),
+                normalized.FallbackProvider == TranslationProviderId.None ? null : normalized.FallbackProvider);
         }
         if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
         {
@@ -247,14 +274,207 @@ public sealed class AppLifecycleCoordinator : IDisposable
         SettingsChanged?.Invoke(_currentSettings);
     }
 
+    public Task<TranslationTestResult> TestTranslationConnectionAsync(
+        TranslationProviderConfig draftConfig,
+        string? transientApiKey,
+        CancellationToken ct) =>
+        TranslationConnectionTester.TestAsync(_translationFactory, draftConfig, transientApiKey, ct);
+
+    public bool UpsertGlossaryEntry(string source, string target)
+    {
+        if (_activeProfile is null) return false;
+        string? k = GameProfile.SanitizeSingleLine(source, maxLength: 64);
+        string? v = GameProfile.SanitizeSingleLine(target, maxLength: 64);
+        if (k is null || v is null) return false;
+
+        bool alreadyExists = _activeProfile.Glossary?.ContainsKey(k) == true;
+        int currentCount = _activeProfile.Glossary?.Count ?? 0;
+        if (!alreadyExists && currentCount >= GameProfile.MaxGlossaryEntries)
+        {
+            Log.Add("Warn", $"Glossary cap ({GameProfile.MaxGlossaryEntries}) reached; rejected new entry.");
+            _host?.DisguiseView.SetStatusBanner($"术语表已达上限 ({GameProfile.MaxGlossaryEntries} 条)，请先删除旧条目。", isError: true);
+            return false;
+        }
+
+        UpdateActiveProfile(p =>
+        {
+            var next = p.Glossary is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(p.Glossary, StringComparer.Ordinal);
+            next[k] = v;
+            return p with { Glossary = next };
+        });
+        Log.Add("Info", $"Updated glossary (count={_activeProfile.Glossary?.Count ?? 0}).");
+        return true;
+    }
+
+    public void RemoveGlossaryEntry(string source)
+    {
+        if (_activeProfile is null || string.IsNullOrWhiteSpace(source)) return;
+        UpdateActiveProfile(p =>
+        {
+            if (p.Glossary is null || !p.Glossary.ContainsKey(source)) return p;
+            var next = new Dictionary<string, string>(p.Glossary, StringComparer.Ordinal);
+            next.Remove(source);
+            return p with { Glossary = next };
+        });
+    }
+
+    public bool ForceRetranslateEntry(long sequenceId)
+    {
+        var snapshot = _dialogueHistory.Snapshot();
+        var entry = snapshot.FirstOrDefault(e => e.SequenceId == sequenceId);
+        if (entry is null) return false;
+
+        var tConfig = _currentSettings.EffectiveTranslationConfig;
+        if (!_hasTranslationOverride && tConfig.Provider == TranslationProviderId.None)
+        {
+            _host?.DisguiseView.SetStatusBanner("当前未启用翻译后端（请在控制中心配置）", isError: true);
+            return false;
+        }
+
+        var context = tConfig.UseContext
+            ? _dialogueHistory.GetRecentSourceContext(tConfig.ContextWindowSize, excludeSequenceId: entry.SequenceId)
+            : [];
+        _translationCoordinator.EnqueueManualRetranslate(new TranslationRequest(
+            entry.SequenceId,
+            entry.OriginalText,
+            entry.Speaker,
+            context,
+            tConfig,
+            _activeProfile?.Glossary));
+        return true;
+    }
+
+    public string ExportProfilesJson(IReadOnlyList<string> profileKeys)
+    {
+        var all = _profileStore.LoadAll(out _);
+        var keySet = new HashSet<string>(profileKeys, StringComparer.OrdinalIgnoreCase);
+        var selected = keySet.Count == 0
+            ? all
+            : all.Where(p => keySet.Contains(p.ProfileKey)).ToArray();
+        return ProfileTransferHelper.ExportProfiles(selected);
+    }
+
+    public int ImportProfilesJson(string json)
+    {
+        var imported = ProfileTransferHelper.ImportProfiles(json);
+        int count = 0;
+        foreach (var p in imported)
+        {
+            _profileStore.UpsertAndSave(p);
+            count++;
+            if (_activeProfile is not null &&
+                string.Equals(_activeProfile.ProfileKey, p.ProfileKey, StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateActiveProfile(_ => p);
+                SyncActiveProfileRoiAfterExternalReplace(p.DialogueRoi, p.SpeakerRoi);
+            }
+        }
+        Log.Add("Info", $"Imported {count} keyless game profile(s).");
+        return count;
+    }
+
+    private void SyncActiveProfileRoiAfterExternalReplace(NormalizedRect? dialogueRoi, NormalizedRect? speakerRoi)
+    {
+        if (!dialogueRoi.HasValue)
+        {
+            _roiSampler.Disable();
+            if (SessionState.CurrentViewMode is OverlayViewMode.CroppedStrip or OverlayViewMode.TextDisguise)
+            {
+                TrySwitchViewMode(OverlayViewMode.FullVisual);
+            }
+            else
+            {
+                _host?.Renderer.SetCropRect(null);
+            }
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.CroppedStrip)
+        {
+            _host?.Renderer.SetCropRect(dialogueRoi);
+        }
+        else if (SessionState.CurrentViewMode == OverlayViewMode.TextDisguise && _roiSampler.IsActive)
+        {
+            _roiSampler.UpdateRoi(dialogueRoi.Value, speakerRoi);
+        }
+    }
+
+    public bool DeleteProfile(string profileKey)
+    {
+        bool ok = _profileStore.Delete(profileKey);
+        if (ok)
+        {
+            Log.Add("Info", "Deleted saved game profile.");
+        }
+        return ok;
+    }
+
+    public GameProfile? DuplicateProfile(string sourceProfileKey, string newExeFileName)
+    {
+        var all = _profileStore.LoadAll(out _);
+        var src = all.FirstOrDefault(p => string.Equals(p.ProfileKey, sourceProfileKey, StringComparison.OrdinalIgnoreCase));
+        if (src is null || string.IsNullOrWhiteSpace(newExeFileName)) return null;
+
+        string cleanExe = Path.GetFileName(newExeFileName.Trim());
+        if (string.IsNullOrWhiteSpace(cleanExe)) return null;
+        string newKey = ProfileKeyHelper.ComputeExeHash(cleanExe);
+        var copy = (src with { ProfileKey = newKey, ExeFileName = cleanExe }).Normalize();
+        _profileStore.UpsertAndSave(copy);
+        Log.Add("Info", $"Duplicated profile for {cleanExe}.");
+        return copy;
+    }
+
+    public string BuildSanitizedDiagnosticBundle()
+    {
+        var version = typeof(AppLifecycleCoordinator).Assembly.GetName().Version;
+        string versionText = version is null ? "0.5.0" : $"{version.Major}.{version.Minor}.{version.Build}";
+        string backend = _host?.Renderer.ActiveBackend.ToString() ?? "NotAttached";
+        string borderless = LastBorderlessStatus is { } bs
+            ? $"Api={bs.ApiAvailable}, Access={bs.AccessStatus}, Set={bs.PropertySetSucceeded}, Notes={bs.Notes}"
+            : "NotProbed";
+        string strategy = SessionState.CurrentStowStrategy.ToString();
+        string[] hotkeys = _lastHotkeyResults
+            .Select(r => $"{r.Binding.Action}: {HotkeyFormatter.Format(r.Binding.Modifiers, r.Binding.VirtualKey)} -> {(r.Succeeded ? "OK" : $"FAIL({r.Win32Error})")}")
+            .ToArray();
+
+        string?[] secrets =
+        [
+            _secretStore.GetSecret(TranslationSecretKeys.OpenAiApiKey)?.Trim(),
+            _secretStore.GetSecret(TranslationSecretKeys.DeepLApiKey)?.Trim(),
+        ];
+
+        return DiagnosticBundleBuilder.Build(
+            appVersion: versionText,
+            osDescription: System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            dotnetDescription: System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+            renderBackend: backend,
+            borderlessStatus: borderless,
+            stowStrategy: strategy,
+            viewMode: SessionState.CurrentViewMode.ToString(),
+            activeWarnings: ActiveWarning,
+            hotkeysSummary: hotkeys,
+            entries: Log.Snapshot(),
+            secretsToScrub: secrets);
+    }
+
     public void ClearTranslationSecret(TranslationProviderId provider)
     {
         string? secretKey = TranslationSecretKeys.KeyForProvider(provider);
         if (secretKey is null) return;
         _secretStore.SetSecret(secretKey, null);
-        if (!_hasTranslationOverride && _currentSettings.EffectiveTranslationConfig.Provider == provider)
+        if (!_hasTranslationOverride)
         {
-            _translationCoordinator.UpdateBackend(_translationFactory.Create(_currentSettings.EffectiveTranslationConfig));
+            var cfg = _currentSettings.EffectiveTranslationConfig;
+            if (cfg.Provider == provider)
+            {
+                _translationCoordinator.CancelInFlight();
+                _translationCoordinator.UpdateBackend(_translationFactory.Create(cfg), cfg.Provider);
+            }
+            if (cfg.FallbackProvider == provider)
+            {
+                _translationCoordinator.CancelInFlight();
+                _translationCoordinator.UpdateFallbackBackend(_translationFactory.CreateFallback(cfg), cfg.FallbackProvider);
+            }
         }
         if (_secretStore is DpapiSecretStore dpapi && string.IsNullOrWhiteSpace(dpapi.LastWarning))
         {
@@ -566,7 +786,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _activeProfile.DisguiseFontSize,
                 _activeProfile.DisguiseLineHeight,
                 _activeProfile.CustomDisguiseHeaderTitle,
-                _activeProfile.CustomDisguiseStatusText);
+                _activeProfile.CustomDisguiseStatusText,
+                _activeProfile.StealthAutoHideButtons);
             _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
             _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
 
@@ -699,7 +920,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _activeProfile.DisguiseFontSize,
             _activeProfile.DisguiseLineHeight,
             _activeProfile.CustomDisguiseHeaderTitle,
-            _activeProfile.CustomDisguiseStatusText);
+            _activeProfile.CustomDisguiseStatusText,
+            _activeProfile.StealthAutoHideButtons);
         _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
         if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
         {
@@ -904,7 +1126,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             effectiveFont,
             effectiveLine,
             _activeProfile.CustomDisguiseHeaderTitle,
-            _activeProfile.CustomDisguiseStatusText);
+            _activeProfile.CustomDisguiseStatusText,
+            _activeProfile.StealthAutoHideButtons);
     }
 
     public void UpdateActiveProfile(Func<GameProfile, GameProfile> mutate)
@@ -929,7 +1152,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 next.DisguiseFontSize,
                 next.DisguiseLineHeight,
                 next.CustomDisguiseHeaderTitle,
-                next.CustomDisguiseStatusText);
+                next.CustomDisguiseStatusText,
+                next.StealthAutoHideButtons);
             _host.DisguiseView.SetTranslationMode(next.TranslationMode);
         }
 
@@ -989,7 +1213,11 @@ public sealed class AppLifecycleCoordinator : IDisposable
             IOcrEngine engine = _ocrEngineOverride
                 ?? (profile.OcrEnginePreference == OcrEnginePreference.OnnxPpOcr ? _onnxOcr : _winRtOcr);
 
-            var dlgRes = await engine.RecognizeAsync(dialogueBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+            var dlgInput = profile.OcrPreprocessMode == OcrPreprocessMode.None
+                ? dialogueBmp
+                : OcrImagePreprocessor.Apply(dialogueBmp, profile.OcrPreprocessMode, profile.OcrBinarizeThreshold);
+
+            var dlgRes = await engine.RecognizeAsync(dlgInput, profile.OcrLanguage, ct).ConfigureAwait(false);
             if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
 
             Interlocked.Increment(ref _ocrInvocationCount);
@@ -1018,7 +1246,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
             string? speakerText = null;
             if (speakerBmp is not null)
             {
-                var spkRes = await engine.RecognizeAsync(speakerBmp, profile.OcrLanguage, ct).ConfigureAwait(false);
+                var spkInput = profile.OcrPreprocessMode == OcrPreprocessMode.None
+                    ? speakerBmp
+                    : OcrImagePreprocessor.Apply(speakerBmp, profile.OcrPreprocessMode, profile.OcrBinarizeThreshold);
+                var spkRes = await engine.RecognizeAsync(spkInput, profile.OcrLanguage, ct).ConfigureAwait(false);
                 if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
                 if (spkRes.Succeeded && !string.IsNullOrWhiteSpace(spkRes.Text))
                 {
@@ -1074,7 +1305,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
                     entry.OriginalText,
                     entry.Speaker,
                     context,
-                    tConfig));
+                    tConfig,
+                    profile.Glossary));
             }
         }
         catch (OperationCanceledException)
@@ -1115,8 +1347,16 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
                 if (outcome.Succeeded)
                 {
-                    string status = outcome.FromCache ? "译文命中缓存 (0ms)" : $"翻译完成 ({outcome.ElapsedMs}ms)";
-                    _host.DisguiseView.SetStatusBanner(status, isError: false);
+                    if (outcome.UsedFallback && !string.IsNullOrWhiteSpace(outcome.FallbackNote))
+                    {
+                        Log.Add("Warn", outcome.FallbackNote);
+                    }
+                    string status = outcome.FromCache
+                        ? "译文命中缓存 (0ms)"
+                        : (outcome.UsedFallback
+                            ? $"[Fallback] 备源翻译完成 ({outcome.ElapsedMs}ms)"
+                            : $"翻译完成 ({outcome.ElapsedMs}ms)");
+                    _host.DisguiseView.SetStatusBanner(status, isError: outcome.UsedFallback);
                 }
                 else
                 {
@@ -1245,6 +1485,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _host?.SetAlpha(normalAlpha);
         }
         _host?.SetClickThrough(enabled);
+        ClickThroughChanged?.Invoke(enabled);
     }
 
     public void ToggleClickThrough() => SetClickThrough(!SessionState.ClickThroughEnabled);
@@ -1257,6 +1498,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             _isMutedUi = next;
             _host?.Chrome.UpdateMuteVisual(next);
+            MuteChanged?.Invoke(next);
         }
     }
 
@@ -1787,6 +2029,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private void OnChromeBossKeyRequested() => EnterBossHidden();
     private void OnChromeDetachRequested() => DetachAndRestore();
     private void OnDisguiseAdvanceRequested() => ExecuteGameAction(GameActionType.Next);
+    private void OnDisguiseRetranslateRequested(long sequenceId) => ForceRetranslateEntry(sequenceId);
+    private void OnDisguiseAddGlossaryRequested(string source, string suggestedTarget)
+    {
+        _host?.DisguiseView.SetStatusBanner($"请在控制中心确认术语译名：{source}");
+        QuickGlossaryAddRequested?.Invoke(source, suggestedTarget);
+    }
 
     private void EnsureDisguiseEventsWired(NativeOverlayWindowHost host)
     {
@@ -1794,6 +2042,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.DisguiseView.PeekRequested += OnChromePeekRequested;
         host.DisguiseView.AdvanceRequested += OnDisguiseAdvanceRequested;
         host.DisguiseView.ControlCenterRequested += OnChromeControlCenterRequested;
+        host.DisguiseView.RetranslateRequested += OnDisguiseRetranslateRequested;
+        host.DisguiseView.AddGlossaryRequested += OnDisguiseAddGlossaryRequested;
         _disguiseEventsWired = true;
     }
 
@@ -1832,6 +2082,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.DisguiseView.PeekRequested -= OnChromePeekRequested;
             host.DisguiseView.AdvanceRequested -= OnDisguiseAdvanceRequested;
             host.DisguiseView.ControlCenterRequested -= OnChromeControlCenterRequested;
+            host.DisguiseView.RetranslateRequested -= OnDisguiseRetranslateRequested;
+            host.DisguiseView.AddGlossaryRequested -= OnDisguiseAddGlossaryRequested;
             _disguiseEventsWired = false;
         }
     }

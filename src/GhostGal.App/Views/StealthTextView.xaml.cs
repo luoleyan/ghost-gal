@@ -18,6 +18,10 @@ using WpfClipboard = System.Windows.Clipboard;
 namespace GhostGal.App.Views;
 
 public sealed record DisguiseLineRow(
+    long SequenceId,
+    string? Speaker,
+    string OriginalText,
+    string? TranslatedText,
     string LinePrefix,
     Visibility PrefixVisibility,
     string PrimaryLine,
@@ -56,6 +60,9 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     private double _lineHeightMultiplier = GameProfile.DefaultDisguiseLineHeight;
     private string? _customHeaderTitle;
     private string? _customStatusText;
+    private bool _autoHideHeaderButtons;
+    private bool _isPointerOverSurface;
+    private DisguiseLineRow? _contextMenuRowSnapshot;
     private bool _isHistoryDrawerOpen;
     private string _searchQuery = string.Empty;
     private bool _suppressSearchEvent;
@@ -76,8 +83,12 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public event Action? PeekRequested;
     public event Action? AdvanceRequested;
     public event Action? ControlCenterRequested;
+    public event Action<long>? RetranslateRequested;
+    public event Action<string, string>? AddGlossaryRequested;
 
     public DisguiseSkinKind ActiveSkin => _skin;
+    public bool AutoHideHeaderButtons => _autoHideHeaderButtons;
+    public bool AreHeaderButtonsVisible => HeaderActionPanel.IsHitTestVisible && HeaderActionPanel.Opacity > 0.05;
     public bool IsHistoryDrawerOpen => _isHistoryDrawerOpen;
     public string SearchQuery => _searchQuery;
     public int RenderedRowCount => _renderedRowCount;
@@ -107,25 +118,37 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         double fontSize,
         double lineHeightMultiplier,
         string? customHeaderTitle,
-        string? customStatusText)
+        string? customStatusText,
+        bool autoHideHeaderButtons = false)
     {
         _skin = skin;
         _fontSize = double.IsFinite(fontSize) ? Math.Clamp(fontSize, 10.0, 22.0) : GameProfile.DefaultDisguiseFontSize;
         _lineHeightMultiplier = double.IsFinite(lineHeightMultiplier) ? Math.Clamp(lineHeightMultiplier, 1.0, 2.0) : GameProfile.DefaultDisguiseLineHeight;
         _customHeaderTitle = GameProfile.SanitizeSingleLine(customHeaderTitle, maxLength: 80);
         _customStatusText = GameProfile.SanitizeSingleLine(customStatusText, maxLength: 60);
+        _autoHideHeaderButtons = autoHideHeaderButtons;
 
         (string defaultHeader, string defaultStatus) = GetSkinDefaults(skin);
         TxtSkinHeader.Text = _customHeaderTitle ?? defaultHeader;
         TxtSkinHeader.ToolTip = TxtSkinHeader.Text;
         TxtStatusRight.Text = _customStatusText ?? defaultStatus;
         TxtStatusRight.ToolTip = TxtStatusRight.Text;
+        UpdateHeaderActionVisibility();
 
         RebuildRows();
         if (!(_isHistoryDrawerOpen && !string.IsNullOrWhiteSpace(_searchQuery)))
         {
             ScrollToLatestDeferred();
         }
+    }
+
+    private void UpdateHeaderActionVisibility()
+    {
+        bool show = !_autoHideHeaderButtons || _isPointerOverSurface || _isHistoryDrawerOpen || HeaderActionPanel.IsKeyboardFocusWithin;
+        HeaderActionPanel.IsHitTestVisible = show;
+        HeaderActionPanel.Opacity = show ? 1.0 : 0.0;
+        // Use Hidden instead of Collapsed to prevent header bar height jitter on hover.
+        HeaderActionPanel.Visibility = show ? Visibility.Visible : Visibility.Hidden;
     }
 
     public void SetTranslationMode(TranslationMode mode)
@@ -142,6 +165,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     {
         _isHistoryDrawerOpen = open;
         HistoryDrawerBar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHeaderActionVisibility();
         UpdateHistoryHeaderBadges();
         RebuildRows();
         if (!open || string.IsNullOrWhiteSpace(_searchQuery))
@@ -364,6 +388,10 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                 string timeStamp = e.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
                 string prefix = string.IsNullOrEmpty(speakerTag) ? $"[{timeStamp} INF]" : $"[{timeStamp} {speakerTag}]";
                 rows.Add(new DisguiseLineRow(
+                    SequenceId: e.SequenceId,
+                    Speaker: e.Speaker,
+                    OriginalText: e.OriginalText,
+                    TranslatedText: e.TranslatedText,
                     LinePrefix: prefix,
                     PrefixVisibility: Visibility.Visible,
                     PrimaryLine: mainText,
@@ -394,6 +422,10 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                 var commentColor = isDark ? DarkCommentBrush : LightCommentBrush;
 
                 rows.Add(new DisguiseLineRow(
+                    SequenceId: e.SequenceId,
+                    Speaker: e.Speaker,
+                    OriginalText: e.OriginalText,
+                    TranslatedText: e.TranslatedText,
                     LinePrefix: lineNum,
                     PrefixVisibility: Visibility.Visible,
                     PrimaryLine: formattedMain,
@@ -417,6 +449,10 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             else
             {
                 rows.Add(new DisguiseLineRow(
+                    SequenceId: e.SequenceId,
+                    Speaker: e.Speaker,
+                    OriginalText: e.OriginalText,
+                    TranslatedText: e.TranslatedText,
                     LinePrefix: speakerTag,
                     PrefixVisibility: string.IsNullOrEmpty(speakerTag) ? Visibility.Collapsed : Visibility.Visible,
                     PrimaryLine: mainText,
@@ -578,16 +614,105 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnSurfaceMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isPointerOverSurface = true;
+        UpdateHeaderActionVisibility();
+    }
+
+    private void OnSurfaceMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isPointerOverSurface = false;
+        UpdateHeaderActionVisibility();
+    }
+
     private void OnLineMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement fe && fe.Tag is string text && !string.IsNullOrWhiteSpace(text))
+        if (sender is FrameworkElement fe && fe.Tag is DisguiseLineRow row && !string.IsNullOrWhiteSpace(row.CopyText))
         {
             try
             {
-                WpfClipboard.SetText(text);
+                WpfClipboard.SetText(row.CopyText);
                 SetStatusBanner("已复制选中台词");
             }
             catch { }
+        }
+    }
+
+    private void OnLineContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        _contextMenuRowSnapshot = sender is FrameworkElement fe ? fe.Tag as DisguiseLineRow : null;
+    }
+
+    private DisguiseLineRow? ResolveContextRow(object sender)
+    {
+        if (_contextMenuRowSnapshot is not null)
+        {
+            return _contextMenuRowSnapshot;
+        }
+        if (sender is System.Windows.Controls.MenuItem { Parent: System.Windows.Controls.ContextMenu { PlacementTarget: FrameworkElement fe } } &&
+            fe.Tag is DisguiseLineRow row)
+        {
+            return row;
+        }
+        return null;
+    }
+
+    private void OnContextCopyRowClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row && !string.IsNullOrWhiteSpace(row.CopyText))
+        {
+            try { WpfClipboard.SetText(row.CopyText); SetStatusBanner("已复制本条台词"); } catch { }
+        }
+    }
+
+    private void OnContextCopyOriginalClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row && !string.IsNullOrWhiteSpace(row.OriginalText))
+        {
+            try { WpfClipboard.SetText(row.OriginalText); SetStatusBanner("已复制原文"); } catch { }
+        }
+    }
+
+    private void OnContextCopyTranslationClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row && !string.IsNullOrWhiteSpace(row.TranslatedText))
+        {
+            try { WpfClipboard.SetText(row.TranslatedText!); SetStatusBanner("已复制译文"); } catch { }
+        }
+        else
+        {
+            SetStatusBanner("该句暂无译文");
+        }
+    }
+
+    private void OnContextRetranslateClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row)
+        {
+            SetStatusBanner("正在强制重译该句...");
+            RetranslateRequested?.Invoke(row.SequenceId);
+        }
+    }
+
+    private void OnContextAddSpeakerGlossaryClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row && !string.IsNullOrWhiteSpace(row.Speaker))
+        {
+            AddGlossaryRequested?.Invoke(row.Speaker!, string.Empty);
+        }
+        else
+        {
+            SetStatusBanner("该句无角色名可添加");
+        }
+    }
+
+    private void OnContextAddOriginalGlossaryClick(object sender, RoutedEventArgs e)
+    {
+        if (ResolveContextRow(sender) is { } row && !string.IsNullOrWhiteSpace(row.OriginalText))
+        {
+            string source = row.OriginalText.Length <= 64 ? row.OriginalText : row.OriginalText[..64];
+            AddGlossaryRequested?.Invoke(source, string.Empty);
         }
     }
 
