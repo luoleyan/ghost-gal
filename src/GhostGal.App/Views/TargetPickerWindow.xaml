@@ -329,7 +329,7 @@
                          Checked="OnStrategyChanged">
               <StackPanel>
                 <TextBlock Text="ZBottom 置底隐身" FontSize="12.5" FontWeight="SemiBold" />
-                <TextBlock Text="推荐默认 · 隐藏任务栏/Alt+Tab，不易停帧"
+                <TextBlock Text="默认推荐 · 隐藏任务栏，不易停帧"
                            FontSize="11"
                            Foreground="{DynamicResource TextMutedBrush}"
                            TextWrapping="Wrap"

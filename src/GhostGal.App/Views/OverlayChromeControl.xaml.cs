@@ -98,7 +98,7 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
             OverlayViewMode.TextDisguise => "SecondaryAccentBrush",
             _ => "SuccessDotBrush",
         };
-        StatusDot.Fill = (MediaBrush)Resources[dotKey];
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotKey);
         PulseStatusDot();
     }
 
@@ -108,7 +108,7 @@ public partial class OverlayChromeControl : System.Windows.Controls.UserControl
         BtnPeek.Style = (Style)FindResource(peeking ? "GhostChromeWarnButtonStyle" : "GhostChromeButtonStyle");
         if (peeking)
         {
-            StatusDot.Fill = (MediaBrush)Resources["WarningBorderBrush"];
+            StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "WarningBorderBrush");
             PulseStatusDot();
         }
     }

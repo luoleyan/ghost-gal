@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using GhostGal.App.Services;
+using GhostGal.App.Theming;
 using GhostGal.App.Views;
 using GhostGal.Core.Geometry;
 using GhostGal.Core.Ocr;
@@ -242,6 +243,55 @@ public sealed class M5WorkflowE2ETests : IDisposable
             var result2 = await tcs2.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal("译文#2:こんにちは", result2.TranslatedText);
             Assert.Equal(2, calls);
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task StealthTextView_LiveThemeSwitch_UpdatesStatusBannerContrast_AndControlCenterSwitchesFallbackDefaults()
+    {
+        await RunOnStaWithDispatcherAsync(async () =>
+        {
+            ThemeManager.Instance.SetMode(GhostGal.Core.Theming.AppThemeMode.Dark);
+            var view = new StealthTextView();
+            view.SetStatusBanner("WinRT-OCR [ja] 5ms");
+            var statusLeft = (TextBlock)view.FindName("TxtStatusLeft")!;
+            var darkBrush = (System.Windows.Media.SolidColorBrush)statusLeft.Foreground;
+
+            ThemeManager.Instance.SetMode(GhostGal.Core.Theming.AppThemeMode.Light);
+            view.ApplyTheme();
+            var lightBrush = (System.Windows.Media.SolidColorBrush)statusLeft.Foreground;
+            Assert.NotEqual(darkBrush.Color, lightBrush.Color);
+            // Light theme secondary text must be dark & high-contrast (luminance < 0.35), never stale pale grey!
+            double lightLuma = (0.299 * lightBrush.Color.R + 0.587 * lightBrush.Color.G + 0.114 * lightBrush.Color.B) / 255.0;
+            Assert.True(lightLuma < 0.35, $"Expected dark high-contrast text on Light theme, got luma={lightLuma:F2} ({lightBrush.Color})");
+
+            // ControlCenterWindow fallback provider switch updates BOTH endpoint and model symmetrically.
+            using var coordinator = new AppLifecycleCoordinator(
+                journalPath: Path.Combine(_tempDir, "j-fb.json"),
+                profileStorePath: Path.Combine(_tempDir, "p-fb.json"),
+                settingsStorePath: Path.Combine(_tempDir, "s-fb.json"),
+                secretStore: new MemorySecretStore());
+            var cc = new ControlCenterWindow(coordinator);
+            var cmb = (System.Windows.Controls.ComboBox)cc.FindName("CmbFallbackProvider")!;
+            var fbUrl = (System.Windows.Controls.TextBox)cc.FindName("TxtFallbackEndpointUrl")!;
+            var fbModel = (System.Windows.Controls.TextBox)cc.FindName("TxtFallbackModelId")!;
+
+            cmb.SelectedIndex = 1; // OpenAiCompatible
+            Assert.Contains("openai.com", fbUrl.Text);
+            Assert.Equal("gpt-4o-mini", fbModel.Text);
+
+            cmb.SelectedIndex = 3; // Ollama
+            Assert.Contains("11434", fbUrl.Text);
+            Assert.Equal("qwen2.5:7b", fbModel.Text);
+
+            cmb.SelectedIndex = 2; // DeepL
+            Assert.Contains("deepl.com", fbUrl.Text);
+            Assert.Equal("deepl-v2", fbModel.Text);
+
+            cc.Close();
+            ThemeManager.Instance.SetMode(GhostGal.Core.Theming.AppThemeMode.Dark);
+            await Task.CompletedTask;
             return true;
         });
     }

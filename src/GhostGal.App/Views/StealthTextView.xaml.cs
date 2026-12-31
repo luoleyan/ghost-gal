@@ -264,7 +264,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public void SetStatusBanner(string? status, bool isError = false)
     {
         TxtStatusLeft.Text = string.IsNullOrWhiteSpace(status) ? "Ready" : status;
-        TxtStatusLeft.Foreground = (MediaBrush)Resources[isError ? "WarningSubtleTextBrush" : "TextSecondaryBrush"];
+        TxtStatusLeft.SetResourceReference(TextBlock.ForegroundProperty, isError ? "WarningSubtleTextBrush" : "TextSecondaryBrush");
     }
 
     private void UpdateHistoryHeaderBadges()

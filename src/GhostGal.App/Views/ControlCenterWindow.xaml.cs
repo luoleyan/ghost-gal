@@ -196,7 +196,7 @@ public partial class ControlCenterWindow : Window
                         : "SuccessDotBrush";
             if (Resources.Contains(dotBrushKey))
             {
-                HeaderStatusDot.Fill = (MediaBrush)Resources[dotBrushKey];
+                HeaderStatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrushKey);
             }
 
             // Tab 1: View & Stealth
@@ -1513,8 +1513,8 @@ public partial class ControlCenterWindow : Window
         _connTestCts = localCts;
         BtnTestTranslation.IsEnabled = false;
         TestResultBanner.Visibility = Visibility.Visible;
-        TestResultBanner.BorderBrush = (MediaBrush)Resources["BorderSubtleBrush"];
-        TxtTranslationTestResult.Foreground = (MediaBrush)Resources["TextSecondaryBrush"];
+        TestResultBanner.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        TxtTranslationTestResult.SetResourceReference(ForegroundProperty, "TextSecondaryBrush");
         TxtTranslationTestResult.Text = "正在测试翻译连接...";
         try
         {

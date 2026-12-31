@@ -44,8 +44,8 @@
 | **单文件发布零警告验证** | `dotnet publish GhostGal.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true` → **0 警告 / 0 错误** | PASS |
 | **Core 纯逻辑单元测试** | `GhostGal.Core.Tests` → **84 / 84 PASS**（含 9 项 M5 新测与回归测试） | PASS |
 | **OCR & 翻译单元测试** | `GhostGal.OcrAndTranslate.Tests` → **20 / 20 PASS**（含 Prompt/术语表注入、无落盘探针回退、双密钥裁剪脱敏） | PASS |
-| **Win32 / D3D11 / E2E 集成测试** | `GhostGal.Platform.Win32.Tests`（空闲交互桌面单独运行）→ **47 / 47 PASS**（含悬停自隐、结构化右键元数据、无密钥导入导出、脱敏诊断包、`ForceRetranslate` 与 M5 控制中心控件验证） | PASS |
-| **全套自动化测试总计** | **151 / 151 PASS（0 失败 / 0 跳过）** | PASS |
+| **Win32 / D3D11 / E2E 集成测试** | `GhostGal.Platform.Win32.Tests`（空闲交互桌面单独运行）→ **48 / 48 PASS**（新增浅色主题状态条高对比度随动与备源下拉框对称默认重置回归测试） | PASS |
+| **全套自动化测试总计** | **152 / 152 PASS（0 失败 / 0 跳过）** | PASS |
 | **静态红线审计 (`src/`)** | 零 `SendInput`/注入/Hook；`D3D11ProjectionRenderer.cs` 零 `Staging`/`CopyResource`/`Map`；`NativeOverlayWindowHost.cs` 零 `AllowsTransparency`/`CS_OWNDC`；`spikes/` 零改动；无 Anthropic 专有 SDK/OAuth | PASS |
 
 ---
@@ -76,6 +76,20 @@
    - 控制中心新增 **5-Tab 滑动强调色指示条（`TabIndicatorPill`）**（`CubicEase` 一次性动画内收对齐选中 Tab）、头部实时附着状态圆点（`HeaderStatusDot`）与底部圆角状态胶囊（`FooterToastBar`）。
    - `StealthTextView` 悬停按钮升级为 **140ms 平滑淡入淡出**（保留 `Visibility.Hidden` 零抖动与键盘焦点保活），`TestResultBanner` 升级为带 `PlaySlideFadeIn` 与 `SetResourceReference` 的语义色卡片（深浅主题切换实时保对比度）。
 3. **截屏实测微调闭环**：修复 `TxtDiagLogs` 与 `TxtCustomSystemPrompt` 顶部对齐（消除居中空白）、`TxtContextWindowValue` 与滑块轴线居中对齐、术语表输入框水印占位提示（`原文术语（如 銀花）` / `固定译名（如 银花）`），以及 `TabIndicatorPill` 内收宽高避免贴压圆角边线。
+
+## 4.6 全流程样式、布局、交互、功能与性能验收走查（`m5-walkthrough-v3`）
+
+对全部 25 张深/浅双主题实景截屏及所有 `src/GhostGal.App/Views/*.cs` 画刷赋值完成逐项复核，抓出并一次性闭环修复以下 **5 处隐性体验缺陷**：
+
+1. **跨主题动态画刷随动修复（消除浅色模式状态栏“隐形灰字”）**：
+   - `StealthTextView.SetStatusBanner`、`ControlCenterWindow`（`HeaderStatusDot` / `TestResultBanner` / `TxtTranslationTestResult`）、`OverlayChromeControl`（`StatusDot`）及 `TargetPickerWindow`（`SearchBarBorder`）全部由静态 `Resources[...]` 局部赋值改为 `SetResourceReference`，切深↔浅色即时重绘高对比度文字与状态色（复验 `10-stealth-ide-drawer-light.png` 底部状态栏清晰锐利，并固化至 E2E 亮度断言 `< 0.35`）。
+2. **`TargetPickerWindow` 策略卡排版均衡化**：将 `ZBottom 置底隐身` 描述文案收紧为 `默认推荐 · 隐藏任务栏，不易停帧`，消除「帧」单字孤行，深浅主题下三张策略卡均呈工整 2 行。
+3. **最终验收基准实测（均在 `0` 警告 `0` 错误下实测）**：
+   - **纯 WPF 空载 CPU（控制中心静止 2s）**：**`0.000%`**（零常驻轮询）。
+   - **标准 Release Layer 1 标定**：`DirectComposition`，`92` 帧 `0` 错误，PWS **`63.64 MB`**、稳态 CPU **`0.58%`**、GC Heap `5.09 MB`、`JournalDeletedOnDetach = true`。
+   - **框架依赖单文件 (`v0.5.0`) 空白目录冒烟**：体积 **`41.47 MB`** (`43,484,426 B`)，`93` 帧 `0` 错误，PWS **`64.12 MB`**、稳态 CPU **`0.54%`**、GC Heap `5.05 MB`、`JournalDeletedOnDetach = true`。
+   - **Layer 2 `TextDisguise` 静置 2.5s 额外 OCR 触发**：**`0`**（`OnnxLoaded = false`）。
+   - **全视觉树水平裁切审计**：15 组审计视图 **`HorizontalClipped = 0`**。
 
 ---
 
