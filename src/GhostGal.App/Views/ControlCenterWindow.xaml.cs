@@ -94,14 +94,20 @@ public partial class ControlCenterWindow : Window
     {
         ApplyDwmBackdrop();
         AmbientBackdrop.AttachPointerTracking(this);
+        SizeChanged += OnWindowSizeChangedForIndicator;
         MotionHelper.PlaySlideFadeIn(ContentHost, offsetY: 8, baseMs: 200);
         AmbientBackdrop.Nudge(-24, -10, durationMs: 320);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => MoveTabIndicator(animate: false)));
     }
+
+    private void OnWindowSizeChangedForIndicator(object sender, SizeChangedEventArgs e) =>
+        MoveTabIndicator(animate: false);
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         FlushPendingSliderSave();
         CancelPendingRecording(resumeHotkeys: true);
+        SizeChanged -= OnWindowSizeChangedForIndicator;
         AmbientBackdrop.DetachPointerTracking();
         try { _onnxDownloadCts?.Cancel(); } catch { }
         try { _onnxDownloadCts?.Dispose(); } catch { }
@@ -180,6 +186,18 @@ public partial class ControlCenterWindow : Window
             TxtHeaderSubtitle.Text = attached
                 ? $"当前附着：{_coordinator.AttachedTarget!.ProcessName} · 视图：{_coordinator.CurrentViewMode} · 收纳：{profile!.StowStrategy}"
                 : "未附着游戏 · 可预先调整全局快捷键与外观设置";
+
+            string dotBrushKey = !attached
+                ? "TextMutedBrush"
+                : _coordinator.SessionState.RunState == GhostGal.Core.Overlay.OverlayRunState.BossHidden
+                    ? "WarningBorderBrush"
+                    : _coordinator.CurrentViewMode == OverlayViewMode.TextDisguise
+                        ? "AccentBrush"
+                        : "SuccessDotBrush";
+            if (Resources.Contains(dotBrushKey))
+            {
+                HeaderStatusDot.Fill = (MediaBrush)Resources[dotBrushKey];
+            }
 
             // Tab 1: View & Stealth
             BtnModeFull.IsEnabled = attached;
@@ -416,12 +434,43 @@ public partial class ControlCenterWindow : Window
             {
                 int idx = Math.Max(0, MainTabs.SelectedIndex);
                 AmbientBackdrop.Nudge((idx - 2) * 26, -8 + ((idx % 2) * 14), durationMs: 300);
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => MoveTabIndicator(animate: true)));
                 if (MainTabs.SelectedItem is TabItem { Content: UIElement tabContent })
                 {
                     MotionHelper.PlaySlideFadeIn(tabContent, offsetY: 7, baseMs: 180);
                 }
             }
         }
+    }
+
+    private void MoveTabIndicator(bool animate)
+    {
+        if (TabIndicatorPill is null || MainTabs.SelectedItem is not TabItem tab || !tab.IsLoaded) return;
+        if (tab.ActualWidth <= 4) return;
+        try
+        {
+            var topLeft = tab.TransformToAncestor(MainTabs).Transform(new System.Windows.Point(0, 0));
+            double targetW = Math.Max(20, tab.ActualWidth - 36);
+            double targetX = topLeft.X + ((tab.ActualWidth - targetW) / 2.0);
+            double targetY = topLeft.Y + tab.ActualHeight - 4.0;
+            TabIndicatorShift.Y = targetY;
+
+            if (!animate || !MotionHelper.AnimationsEnabled || TabIndicatorPill.Opacity < 0.05)
+            {
+                TabIndicatorShift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+                TabIndicatorPill.BeginAnimation(WidthProperty, null);
+                TabIndicatorShift.X = targetX;
+                TabIndicatorPill.Width = targetW;
+                TabIndicatorPill.Opacity = 0.95;
+            }
+            else
+            {
+                MotionHelper.AnimateDouble(TabIndicatorShift, System.Windows.Media.TranslateTransform.XProperty, targetX, 210);
+                MotionHelper.AnimateDouble(TabIndicatorPill, WidthProperty, targetW, 210);
+                TabIndicatorPill.Opacity = 0.95;
+            }
+        }
+        catch { }
     }
 
     private void OnWindowPreviewKeyDown(object sender, WpfKeyEventArgs e)
@@ -784,6 +833,18 @@ public partial class ControlCenterWindow : Window
         TxtGlossaryTarget.Focus();
     }
 
+    private void OnGlossaryInputTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtGlossarySourceHint is not null)
+        {
+            TxtGlossarySourceHint.Visibility = string.IsNullOrEmpty(TxtGlossarySource.Text) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (TxtGlossaryTargetHint is not null)
+        {
+            TxtGlossaryTargetHint.Visibility = string.IsNullOrEmpty(TxtGlossaryTarget.Text) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void OnAddGlossaryClick(object sender, RoutedEventArgs e)
     {
         if (_coordinator.ActiveProfile is null) return;
@@ -829,6 +890,10 @@ public partial class ControlCenterWindow : Window
             .ToArray();
         BtnExportProfiles.IsEnabled = profiles.Count > 0;
         BtnDeleteProfile.IsEnabled = profiles.Count > 0;
+        if (TxtProfilesEmptyHint is not null)
+        {
+            TxtProfilesEmptyHint.Visibility = profiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void OnExportProfilesClick(object sender, RoutedEventArgs e)
@@ -1447,7 +1512,8 @@ public partial class ControlCenterWindow : Window
         var localCts = new CancellationTokenSource();
         _connTestCts = localCts;
         BtnTestTranslation.IsEnabled = false;
-        TxtTranslationTestResult.Visibility = Visibility.Visible;
+        TestResultBanner.Visibility = Visibility.Visible;
+        TestResultBanner.BorderBrush = (MediaBrush)Resources["BorderSubtleBrush"];
         TxtTranslationTestResult.Foreground = (MediaBrush)Resources["TextSecondaryBrush"];
         TxtTranslationTestResult.Text = "正在测试翻译连接...";
         try
@@ -1458,15 +1524,20 @@ public partial class ControlCenterWindow : Window
             if (!IsLoaded) return;
             if (res.Succeeded)
             {
-                TxtTranslationTestResult.Foreground = (MediaBrush)Resources[res.UsedFallback ? "WarningSubtleTextBrush" : "SuccessFgBrush"];
+                string fgKey = res.UsedFallback ? "WarningSubtleTextBrush" : "SuccessFgBrush";
+                string bdKey = res.UsedFallback ? "WarningBorderBrush" : "SuccessDotBrush";
+                TestResultBanner.SetResourceReference(Border.BorderBrushProperty, bdKey);
+                TxtTranslationTestResult.SetResourceReference(ForegroundProperty, fgKey);
                 string badge = res.UsedFallback ? $"[Fallback] {res.FallbackNote} · " : string.Empty;
                 TxtTranslationTestResult.Text = $"✓ {badge}{res.ElapsedMs}ms · 预览：{res.TranslatedPreview}";
             }
             else
             {
-                TxtTranslationTestResult.Foreground = (MediaBrush)Resources["DangerFgBrush"];
+                TestResultBanner.SetResourceReference(Border.BorderBrushProperty, "DangerBorderBrush");
+                TxtTranslationTestResult.SetResourceReference(ForegroundProperty, "DangerFgBrush");
                 TxtTranslationTestResult.Text = $"✗ {res.ElapsedMs}ms · {res.ErrorMessage}";
             }
+            MotionHelper.PlaySlideFadeIn(TestResultBanner, offsetY: 5, baseMs: 160);
         }
         catch (OperationCanceledException)
         {

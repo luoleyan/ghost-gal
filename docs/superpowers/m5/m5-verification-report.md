@@ -66,8 +66,21 @@
 
 ---
 
+## 4.5 全流程 Fluent 视觉、动效与零开销走查（`m5-walkthrough-v2`）
+
+通过独立实景渲染走查（25 张深/浅双主题截屏，涵盖控制中心全部 5 个页签、滚动后的 M5 术语表/配置档管理/连接测试结果卡、无按钮终端伪装等；全部 15 个视觉树审计项 **`HorizontalClipped = 0`**），一次性发现并闭环修复了以下高价值视觉与交互细节：
+
+1. **补齐 4 类缺失隐式 Fluent 控件样式 (`GhostGalStyles.xaml`)**：新增暗浅自适应圆角 **`ComboBox` / `ComboBoxItem`**（彻底消除深色 Mica 中 `CmbFallbackProvider` 的 Win7 亮白框）、**`ContextMenu` / `MenuItem` / `Separator`**（保持 `StealthTextView` 右键菜单与终端/代码伪装皮肤完全融为一体）、**`ToolTip`**（消除悬停亮白直角提示框），并复用 `GhostCandidateItemStyle` 升级 `SavedProfilesList`（左指示条 + 徽章胶囊 + 空态提示）。
+2. **零常驻 CPU 交互动效与光影升级 (`FluentAmbientBackdrop`、`ControlCenterWindow`、`StealthTextView`)**：
+   - 新增第三层 GPU `BitmapCache` 中心折射极光晕（仅切页与光标移动时 `Nudge` 微移，纯 WPF 空载 CPU **`0.048%`**）。
+   - 控制中心新增 **5-Tab 滑动强调色指示条（`TabIndicatorPill`）**（`CubicEase` 一次性动画内收对齐选中 Tab）、头部实时附着状态圆点（`HeaderStatusDot`）与底部圆角状态胶囊（`FooterToastBar`）。
+   - `StealthTextView` 悬停按钮升级为 **140ms 平滑淡入淡出**（保留 `Visibility.Hidden` 零抖动与键盘焦点保活），`TestResultBanner` 升级为带 `PlaySlideFadeIn` 与 `SetResourceReference` 的语义色卡片（深浅主题切换实时保对比度）。
+3. **截屏实测微调闭环**：修复 `TxtDiagLogs` 与 `TxtCustomSystemPrompt` 顶部对齐（消除居中空白）、`TxtContextWindowValue` 与滑块轴线居中对齐、术语表输入框水印占位提示（`原文术语（如 銀花）` / `固定译名（如 银花）`），以及 `TabIndicatorPill` 内收宽高避免贴压圆角边线。
+
+---
+
 ## 5. 诚实边界与未执行项（`NotExecuted`）
 
 1. **真实商业 Galgame 字幕预处理效果对比**：`HighContrast` / `AutoInvert` / `Binarize` 的数学与边界行为已通过单元测试验证，但真实商业作品半透明花体对话框下的 OCR 召回率提升幅值需由用户实机切换对比观察。
 2. **真实公网 / 本地 Ollama 端到端连接测试与备源回退**：连接测试探针与主备回退均通过受控 `HttpMessageHandler` 完整验证，未连接真实付费公网 API 或本地 Ollama 守护进程。
-3. **人工桌面视觉走查与 Release 单文件发布包打包**：本次已完成开发与单文件编译零警告校验，尚未执行 M5 新卡片深浅双主题肉眼截屏走查或打包推送 GitHub Release `v0.5.0`（待 PR 合入后按需执行）。
+3. **正式 Release 单文件包打包上架 (`v0.5.0`)**：单文件编译零警告校验已通过；完整打包 `standalone.exe` / `framework-dependent.exe` 与 GitHub Release `v0.5.0` 上架待 PR 合入后按需执行。

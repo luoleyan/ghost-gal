@@ -146,9 +146,23 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     {
         bool show = !_autoHideHeaderButtons || _isPointerOverSurface || _isHistoryDrawerOpen || HeaderActionPanel.IsKeyboardFocusWithin;
         HeaderActionPanel.IsHitTestVisible = show;
-        HeaderActionPanel.Opacity = show ? 1.0 : 0.0;
-        // Use Hidden instead of Collapsed to prevent header bar height jitter on hover.
-        HeaderActionPanel.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+        // Keep Visibility.Hidden instead of Collapsed so header bar height never jitters on hover,
+        // and smoothly animate opacity (one-shot 140ms, 0% idle CPU).
+        if (show)
+        {
+            HeaderActionPanel.Visibility = Visibility.Visible;
+            MotionHelper.AnimateDouble(HeaderActionPanel, OpacityProperty, 1.0, 140);
+        }
+        else if (!MotionHelper.AnimationsEnabled || !IsLoaded)
+        {
+            HeaderActionPanel.BeginAnimation(OpacityProperty, null);
+            HeaderActionPanel.Opacity = 0.0;
+            HeaderActionPanel.Visibility = Visibility.Hidden;
+        }
+        else
+        {
+            MotionHelper.AnimateDouble(HeaderActionPanel, OpacityProperty, 0.0, 140);
+        }
     }
 
     public void SetTranslationMode(TranslationMode mode)

@@ -97,20 +97,28 @@
                        FontSize="19"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource TextPrimaryBrush}" />
-            <TextBlock x:Name="TxtHeaderSubtitle"
-                       Text="未附着游戏 · 可预先调整全局快捷键与外观设置"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextMutedBrush}"
-                       Margin="0,2,0,0" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,0">
+              <Ellipse x:Name="HeaderStatusDot"
+                       Width="7"
+                       Height="7"
+                       Fill="{DynamicResource TextMutedBrush}"
+                       Margin="0,0,7,0"
+                       VerticalAlignment="Center" />
+              <TextBlock x:Name="TxtHeaderSubtitle"
+                         Text="未附着游戏 · 可预先调整全局快捷键与外观设置"
+                         FontSize="12"
+                         Foreground="{DynamicResource TextMutedBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
           </StackPanel>
         </StackPanel>
       </DockPanel>
 
-    <!-- Main 5-Tab Content -->
-    <TabControl x:Name="MainTabs"
-                Grid.Row="1"
-                Style="{StaticResource GhostTabControlStyle}"
-                SelectionChanged="OnMainTabChanged">
+    <!-- Main 5-Tab Content with sliding accent underline indicator -->
+    <Grid Grid.Row="1">
+      <TabControl x:Name="MainTabs"
+                  Style="{StaticResource GhostTabControlStyle}"
+                  SelectionChanged="OnMainTabChanged">
 
       <!-- Tab 1: View & Stealth -->
       <TabItem Header="视图与隐蔽" Style="{StaticResource GhostTabItemStyle}">
@@ -429,27 +437,45 @@
                     <ColumnDefinition Width="8" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
-                  <TextBox x:Name="TxtGlossarySource"
-                           Grid.Column="0"
-                           MaxLength="64"
-                           Background="{DynamicResource SurfaceSubtleBrush}"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           CaretBrush="{DynamicResource AccentBrush}"
-                           BorderBrush="{DynamicResource BorderSubtleBrush}"
-                           Padding="8,5"
-                           FontSize="12"
-                           ToolTip="原文术语/角色名（如 銀花）" />
+                  <Grid Grid.Column="0">
+                    <TextBox x:Name="TxtGlossarySource"
+                             MaxLength="64"
+                             Background="{DynamicResource SurfaceSubtleBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             CaretBrush="{DynamicResource AccentBrush}"
+                             BorderBrush="{DynamicResource BorderSubtleBrush}"
+                             Padding="8,5"
+                             FontSize="12"
+                             ToolTip="原文术语/角色名（如 銀花）"
+                             TextChanged="OnGlossaryInputTextChanged" />
+                    <TextBlock x:Name="TxtGlossarySourceHint"
+                               Text="原文术语（如 銀花）"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"
+                               Margin="10,0,6,0" />
+                  </Grid>
                   <TextBlock Grid.Column="1" Text="⇒" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
-                  <TextBox x:Name="TxtGlossaryTarget"
-                           Grid.Column="2"
-                           MaxLength="64"
-                           Background="{DynamicResource SurfaceSubtleBrush}"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           CaretBrush="{DynamicResource AccentBrush}"
-                           BorderBrush="{DynamicResource BorderSubtleBrush}"
-                           Padding="8,5"
-                           FontSize="12"
-                           ToolTip="固定译名（如 银花）" />
+                  <Grid Grid.Column="2">
+                    <TextBox x:Name="TxtGlossaryTarget"
+                             MaxLength="64"
+                             Background="{DynamicResource SurfaceSubtleBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             CaretBrush="{DynamicResource AccentBrush}"
+                             BorderBrush="{DynamicResource BorderSubtleBrush}"
+                             Padding="8,5"
+                             FontSize="12"
+                             ToolTip="固定译名（如 银花）"
+                             TextChanged="OnGlossaryInputTextChanged" />
+                    <TextBlock x:Name="TxtGlossaryTargetHint"
+                               Text="固定译名（如 银花）"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"
+                               Margin="10,0,6,0" />
+                  </Grid>
                   <Button x:Name="BtnAddGlossary"
                           Grid.Column="4"
                           Content="添加 / 更新"
@@ -496,31 +522,48 @@
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            Margin="0,0,0,8" />
-                <ListBox x:Name="SavedProfilesList"
-                         MaxHeight="160"
-                         Background="{DynamicResource SurfaceSubtleBrush}"
-                         BorderBrush="{DynamicResource BorderSubtleBrush}"
-                         BorderThickness="1"
-                         Foreground="{DynamicResource TextPrimaryBrush}"
-                         Margin="0,0,0,10">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate>
-                      <DockPanel Margin="4,3">
-                        <TextBlock DockPanel.Dock="Right"
-                                   Text="{Binding SummaryBadges}"
-                                   FontFamily="Consolas"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource TextMutedBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="10,0,0,0" />
-                        <TextBlock Text="{Binding ExeFileName}"
-                                   FontWeight="Medium"
-                                   FontSize="12.5"
-                                   VerticalAlignment="Center" />
-                      </DockPanel>
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
+                <Grid Margin="0,0,0,10">
+                  <ListBox x:Name="SavedProfilesList"
+                           MaxHeight="180"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           ItemContainerStyle="{StaticResource GhostCandidateItemStyle}"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <DockPanel>
+                          <Border DockPanel.Dock="Right"
+                                  Background="{DynamicResource AccentSubtleBrush}"
+                                  BorderBrush="{DynamicResource AccentBorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="7,2"
+                                  VerticalAlignment="Center"
+                                  Margin="10,0,0,0">
+                            <TextBlock Text="{Binding SummaryBadges}"
+                                       FontFamily="Consolas"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                          </Border>
+                          <TextBlock Text="{Binding ExeFileName}"
+                                     FontWeight="Medium"
+                                     FontSize="12.5"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <TextBlock x:Name="TxtProfilesEmptyHint"
+                             Text="暂无已保存配置档 — 附着任意游戏后将自动生成"
+                             FontSize="12"
+                             Foreground="{DynamicResource TextMutedBrush}"
+                             Margin="6,8"
+                             IsHitTestVisible="False"
+                             Visibility="Collapsed" />
+                </Grid>
                 <WrapPanel Orientation="Horizontal">
                   <Button x:Name="BtnExportProfiles" Content="导出全部 (.json)..." Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnExportProfilesClick" />
                   <Button x:Name="BtnImportProfiles" Content="导入 (.json)..." Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnImportProfilesClick" />
@@ -841,7 +884,7 @@
                     <TextBox x:Name="TxtTargetLang" Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="8,5" FontFamily="Consolas" FontSize="12" ToolTip="目标语言代码（如 zh-CN）" TextChanged="OnTranslationFieldEdited" />
                     <CheckBox x:Name="ChkUseContext" Grid.Column="4" Content="携带上下文" Style="{StaticResource GhostToggleSwitchStyle}" Checked="OnTranslationContextToggleChanged" Unchecked="OnTranslationContextToggleChanged" />
                     <DockPanel Grid.Column="6" VerticalAlignment="Center">
-                      <TextBlock x:Name="TxtContextWindowValue" DockPanel.Dock="Right" Text="3句" Width="28" TextAlignment="Right" FontFamily="Consolas" FontSize="11.5" />
+                      <TextBlock x:Name="TxtContextWindowValue" DockPanel.Dock="Right" Text="3句" Width="28" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" FontSize="11.5" />
                       <Slider x:Name="SliderContextWindow" Minimum="0" Maximum="8" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnContextWindowChanged" />
                     </DockPanel>
                   </Grid>
@@ -859,7 +902,8 @@
                            MaxLength="600"
                            AcceptsReturn="True"
                            TextWrapping="Wrap"
-                           MinHeight="48"
+                           VerticalContentAlignment="Top"
+                           MinHeight="52"
                            MaxHeight="88"
                            VerticalScrollBarVisibility="Auto"
                            Background="{DynamicResource SurfaceSubtleBrush}"
@@ -920,12 +964,19 @@
                           Margin="0,0,0,4"
                           Click="OnClearApiKeyClick" />
                 </WrapPanel>
-                <TextBlock x:Name="TxtTranslationTestResult"
-                           Visibility="Collapsed"
-                           FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
-                           FontSize="11.5"
-                           TextWrapping="Wrap"
-                           Margin="0,6,0,0" />
+                <Border x:Name="TestResultBanner"
+                        Visibility="Collapsed"
+                        Background="{DynamicResource SurfaceSubtleBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
+                        Margin="0,8,0,0">
+                  <TextBlock x:Name="TxtTranslationTestResult"
+                             FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                             FontSize="11.5"
+                             TextWrapping="Wrap" />
+                </Border>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -965,6 +1016,7 @@
                   Padding="10">
             <TextBox x:Name="TxtDiagLogs"
                      IsReadOnly="True"
+                     VerticalContentAlignment="Top"
                      Background="Transparent"
                      BorderThickness="0"
                      Foreground="{DynamicResource TextSecondaryBrush}"
@@ -988,14 +1040,46 @@
         </Grid>
       </TabItem>
     </TabControl>
+      <!-- Smooth sliding accent underline beneath the active TabItem (0% idle CPU) -->
+      <Border x:Name="TabIndicatorPill"
+              Height="2.5"
+              Width="64"
+              CornerRadius="1.5"
+              Background="{DynamicResource AccentBrush}"
+              HorizontalAlignment="Left"
+              VerticalAlignment="Top"
+              IsHitTestVisible="False"
+              Opacity="0"
+              Panel.ZIndex="2">
+        <Border.RenderTransform>
+          <TranslateTransform x:Name="TabIndicatorShift" X="0" Y="31" />
+        </Border.RenderTransform>
+      </Border>
+    </Grid>
 
-    <!-- Footer status bar -->
-    <TextBlock x:Name="TxtFooter"
-               Grid.Row="2"
-               Text="所有配置以原子写入保存，路径均自动脱敏。"
-               FontSize="11.5"
-               Foreground="{DynamicResource TextMutedBrush}"
-               Margin="0,10,0,0" />
+    <!-- Elevated Footer Toast Pill -->
+    <Border x:Name="FooterToastBar"
+            Grid.Row="2"
+            Background="{DynamicResource SurfaceCardBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="9"
+            Padding="11,6"
+            Margin="0,10,0,0">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse x:Name="FooterStatusDot"
+                 Width="6"
+                 Height="6"
+                 Fill="{DynamicResource AccentBrush}"
+                 Margin="0,0,8,0"
+                 VerticalAlignment="Center" />
+        <TextBlock x:Name="TxtFooter"
+                   Text="所有配置以原子写入保存，路径均自动脱敏。"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </Border>
     </Grid>
   </Grid>
 </Window>
