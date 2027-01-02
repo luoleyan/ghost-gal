@@ -160,13 +160,13 @@ public sealed class TranslationCoordinator : IDisposable
 
             string translated = await primary.Backend.TranslateAsync(request, manualCts.Token).ConfigureAwait(false);
             sw.Stop();
-            if (!string.IsNullOrWhiteSpace(translated))
-            {
-                _cache.Put(cacheKey, translated);
-                CacheMutated?.Invoke();
-            }
             if (Volatile.Read(ref _manualGeneration) == manualGen && !manualCts.IsCancellationRequested)
             {
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    _cache.Put(cacheKey, translated);
+                    CacheMutated?.Invoke();
+                }
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, translated, Succeeded: true, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: null));
             }
@@ -301,14 +301,13 @@ public sealed class TranslationCoordinator : IDisposable
             string translated = await primary.Backend.TranslateAsync(request, linkedCts.Token).ConfigureAwait(false);
             sw.Stop();
 
-            if (!string.IsNullOrWhiteSpace(translated))
-            {
-                _cache.Put(cacheKey, translated);
-                CacheMutated?.Invoke();
-            }
-
             if (Volatile.Read(ref _generation) == item.Generation && !linkedCts.IsCancellationRequested)
             {
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    _cache.Put(cacheKey, translated);
+                    CacheMutated?.Invoke();
+                }
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, translated, Succeeded: true, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: null));
             }

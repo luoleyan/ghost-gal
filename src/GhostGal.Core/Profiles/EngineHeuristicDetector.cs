@@ -23,8 +23,7 @@ public static class EngineHeuristicDetector
         }
 
         if (cls.Equals("CoreSystem2", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("CatSystem", StringComparison.OrdinalIgnoreCase) ||
-            exe.Contains("cs2", StringComparison.OrdinalIgnoreCase))
+            cls.Contains("CatSystem", StringComparison.OrdinalIgnoreCase))
         {
             return new EngineDetectionHint(GameEnginePreset.CatSystem2, "CatSystem2", IsConfident: true);
         }

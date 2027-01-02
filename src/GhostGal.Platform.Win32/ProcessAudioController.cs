@@ -61,13 +61,21 @@ public sealed class WasapiProcessAudioController : IProcessAudioController
         return ExecuteOnComContext(() =>
         {
             int matched = 0;
+            bool anyFailed = false;
             Guid eventCtx = Guid.Empty;
             WithMatchingSessions(targetPid, simpleVolume =>
             {
                 matched++;
-                simpleVolume.SetMute(muted, in eventCtx);
+                try
+                {
+                    simpleVolume.SetMute(muted, in eventCtx);
+                }
+                catch
+                {
+                    anyFailed = true;
+                }
             });
-            return matched > 0;
+            return matched > 0 && !anyFailed;
         }, _ => false);
     }
 
@@ -79,13 +87,21 @@ public sealed class WasapiProcessAudioController : IProcessAudioController
         return ExecuteOnComContext(() =>
         {
             int matched = 0;
+            bool anyFailed = false;
             Guid eventCtx = Guid.Empty;
             WithMatchingSessions(targetPid, simpleVolume =>
             {
                 matched++;
-                simpleVolume.SetMasterVolume(clamped, in eventCtx);
+                try
+                {
+                    simpleVolume.SetMasterVolume(clamped, in eventCtx);
+                }
+                catch
+                {
+                    anyFailed = true;
+                }
             });
-            return matched > 0;
+            return matched > 0 && !anyFailed;
         }, _ => false);
     }
 

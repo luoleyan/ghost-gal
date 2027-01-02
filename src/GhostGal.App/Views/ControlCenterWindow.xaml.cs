@@ -61,6 +61,7 @@ public partial class ControlCenterWindow : Window
     private bool _hasUnsavedOcrNoiseDraft;
     private bool _pendingSliderSave;
     private float? _pendingVolumeCommit;
+    private string? _lastBoundProfileKey;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
 
@@ -190,6 +191,16 @@ public partial class ControlCenterWindow : Window
         {
             var profile = _coordinator.ActiveProfile;
             bool attached = profile is not null && _coordinator.AttachedTarget is not null;
+            string? currentKey = profile?.ProfileKey;
+            if (!string.Equals(currentKey, _lastBoundProfileKey, StringComparison.OrdinalIgnoreCase))
+            {
+                // Switching games or detaching must immediately drop any uncommitted slider/volume debounce
+                // from the previous game so it can never bleed into the newly attached game.
+                _lastBoundProfileKey = currentKey;
+                _pendingVolumeCommit = null;
+                _pendingSliderSave = false;
+                _sliderSaveDebounce.Stop();
+            }
 
             TxtHeaderSubtitle.Text = attached
                 ? $"当前附着：{_coordinator.AttachedTarget!.ProcessName} · 视图：{_coordinator.CurrentViewMode} · 收纳：{profile!.StowStrategy}"
@@ -710,8 +721,27 @@ public partial class ControlCenterWindow : Window
     {
         if (_coordinator?.ActiveProfile is null) return;
         _pendingVolumeCommit = null;
-        _coordinator.SetTargetVolume(null);
-        TxtFooter.Text = "已恢复目标游戏原始音量。";
+        bool ok = _coordinator.SetTargetVolume(null);
+        if (ok || _coordinator.ActiveProfile.TargetVolume is null)
+        {
+            bool prevSuppress = _suppressControlEvents;
+            _suppressControlEvents = true;
+            try
+            {
+                SliderTargetVolume.Value = 100;
+                TxtTargetVolumeValue.Text = "原音量";
+                BtnResetTargetVolume.IsEnabled = false;
+            }
+            finally
+            {
+                _suppressControlEvents = prevSuppress;
+            }
+            TxtFooter.Text = "已恢复目标游戏原始音量。";
+        }
+        else
+        {
+            TxtFooter.Text = "目标游戏音频会话无响应，未能恢复原始音量，请稍后重试。";
+        }
     }
 
     private void ScheduleDebouncedSliderSave()
@@ -724,9 +754,17 @@ public partial class ControlCenterWindow : Window
     private void FlushPendingSliderSave()
     {
         _sliderSaveDebounce.Stop();
-        if (!_pendingSliderSave) return;
+        if (!_pendingSliderSave)
+        {
+            _pendingVolumeCommit = null;
+            return;
+        }
         _pendingSliderSave = false;
-        if (_coordinator.ActiveProfile is null) return;
+        if (_coordinator.ActiveProfile is null)
+        {
+            _pendingVolumeCommit = null;
+            return;
+        }
 
         byte normalVal = (byte)Math.Clamp((int)Math.Round(SliderNormalAlpha.Value), 38, 255);
         byte dodgedVal = (byte)Math.Clamp((int)Math.Round(SliderDodgedAlpha.Value), 13, 200);
@@ -752,7 +790,11 @@ public partial class ControlCenterWindow : Window
         if (_pendingVolumeCommit is { } pendingVol)
         {
             _pendingVolumeCommit = null;
-            _coordinator.SetTargetVolume(pendingVol);
+            if (!_coordinator.SetTargetVolume(pendingVol))
+            {
+                TxtFooter.Text = "目标游戏音频会话尚未就绪，音量设置未能生效（已回退显示）。";
+                RefreshAll();
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GhostGal.Core.Diagnostics;
 
 namespace GhostGal.Core.Translation;
 
@@ -90,12 +91,12 @@ public sealed class PersistentTranslationCacheStore
         catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException)
         {
             TryBackupCorruptFile(filePath);
-            warning = $"译文缓存文件损坏已自动备份并重置: {ex.Message}";
+            warning = $"译文缓存文件损坏已自动备份并重置: {PathSanitizer.SanitizeText(ex.Message)}";
             return [];
         }
         catch (Exception ex)
         {
-            warning = $"读取译文缓存失败（已回退空缓存）: {ex.Message}";
+            warning = $"读取译文缓存失败（已回退空缓存）: {PathSanitizer.SanitizeText(ex.Message)}";
             return [];
         }
     }

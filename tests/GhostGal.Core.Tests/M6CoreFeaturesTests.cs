@@ -260,6 +260,81 @@ public sealed class M6CoreFeaturesTests : IDisposable
         Assert.Contains("TranslationCache: 120 entries, 48 hits", text);
     }
 
+    [Fact]
+    public async Task TranslationCoordinator_CancelledInFlightResult_DoesNotPolluteCacheAfterSwitch()
+    {
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cfg = TranslationProviderConfig.CreateDefault() with { Provider = TranslationProviderId.OpenAiCompatible };
+
+        var backend = new DelegateBackend(async _ =>
+        {
+            started.TrySetResult();
+            return await gate.Task;
+        });
+
+        using var coord = new TranslationCoordinator(backend, cacheCapacity: 16);
+        coord.Enqueue(new TranslationRequest(1, "旧游戏台词", null, [], cfg));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Simulate switching to a new game while the HTTP call ignores CancellationToken and completes anyway.
+        coord.CancelInFlight();
+        coord.LoadCacheSnapshot([]);
+        gate.TrySetResult("不应该进入新游戏缓存的旧译文");
+
+        await Task.Delay(120);
+        Assert.Equal(0, coord.CacheEntryCount);
+    }
+
+    [Fact]
+    public async Task TranslationCoordinator_CancelledManualRetranslate_DoesNotPolluteCacheAfterSwitch()
+    {
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cfg = TranslationProviderConfig.CreateDefault() with { Provider = TranslationProviderId.OpenAiCompatible };
+
+        var backend = new DelegateBackend(async _ =>
+        {
+            started.TrySetResult();
+            return await gate.Task;
+        });
+
+        using var coord = new TranslationCoordinator(backend, cacheCapacity: 16);
+        coord.EnqueueManualRetranslate(new TranslationRequest(1, "旧游戏手动重译台词", null, [], cfg));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        coord.CancelInFlight();
+        coord.LoadCacheSnapshot([]);
+        gate.TrySetResult("不应污染新游戏缓存的旧重译");
+
+        await Task.Delay(120);
+        Assert.Equal(0, coord.CacheEntryCount);
+    }
+
+    [Fact]
+    public void PersistentTranslationCacheStore_LoadIoFailureWarning_SanitizesLocalPath()
+    {
+        var cacheDir = Path.Combine(_tempDir, "locked_cache");
+        var store = new PersistentTranslationCacheStore(cacheDir, maxEntries: 16);
+        Directory.CreateDirectory(cacheDir);
+        string file = store.ResolveSafeCacheFilePath("locked_game");
+        File.WriteAllText(file, """{"SchemaVersion":1,"Entries":[]}""");
+
+        using var exclusive = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var loaded = store.Load("locked_game", out string? warn);
+        Assert.Empty(loaded);
+        Assert.False(string.IsNullOrWhiteSpace(warn));
+        Assert.DoesNotContain(_tempDir, warn!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void EngineHeuristicDetector_DoesNotMisclassifyCounterStrike2AsCatSystem2()
+    {
+        var cs2Game = EngineHeuristicDetector.Detect("SDL_Window", "cs2.exe");
+        Assert.False(cs2Game.IsConfident);
+        Assert.Equal(GameEnginePreset.UniversalAdv, cs2Game.Preset);
+    }
+
     private sealed class DelegateBackend(Func<TranslationRequest, Task<string>> fn) : ITranslationBackend
     {
         public Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct) => fn(request);

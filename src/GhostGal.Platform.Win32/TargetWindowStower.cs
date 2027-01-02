@@ -353,7 +353,8 @@ public static class TargetWindowStower
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
-            journal = null;
+            // Fail closed: never mutate target audio unjournaled if active-session.json exists but cannot be read.
+            return false;
         }
 
         if (journal is null)
@@ -377,7 +378,8 @@ public static class TargetWindowStower
         else
         {
             var verify = audio.TryGetProcessAudioState(pid);
-            bool confirmedOriginal = !verify.SessionFound || (verify.Error is null && verify.IsMuted == journal.OriginalSnapshot.WasAudioMuted);
+            bool confirmedOriginal = !verify.SessionFound ||
+                                     (verify.Error is null && verify.MatchedSessionCount <= 1 && verify.IsMuted == journal.OriginalSnapshot.WasAudioMuted);
             stages[MutationKey.AudioMute] = confirmedOriginal ? MutationStage.DegradedNoEffect : MutationStage.Intent;
         }
 
@@ -402,15 +404,19 @@ public static class TargetWindowStower
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
-            journal = null;
+            // Fail closed: never mutate target audio unjournaled if active-session.json exists but cannot be read.
+            return false;
         }
 
         if (journal is null)
         {
-            return targetVolume01.HasValue && audio.TrySetProcessVolume(pid, Math.Clamp(targetVolume01.Value, 0.0f, 1.0f));
+            return targetVolume01.HasValue && float.IsFinite(targetVolume01.Value) &&
+                   audio.TrySetProcessVolume(pid, Math.Clamp(targetVolume01.Value, 0.0f, 1.0f));
         }
 
-        float originalVol = Math.Clamp(journal.OriginalSnapshot.OriginalAudioVolume, 0.0f, 1.0f);
+        float originalVol = float.IsFinite(journal.OriginalSnapshot.OriginalAudioVolume)
+            ? Math.Clamp(journal.OriginalSnapshot.OriginalAudioVolume, 0.0f, 1.0f)
+            : 1.0f;
         float desiredVol = targetVolume01.HasValue && float.IsFinite(targetVolume01.Value)
             ? Math.Clamp(targetVolume01.Value, 0.0f, 1.0f)
             : originalVol;
@@ -431,8 +437,10 @@ public static class TargetWindowStower
         else
         {
             var verify = audio.TryGetProcessAudioState(pid);
+            // Only downgrade to DegradedNoEffect when single-session (or absent) state is verified unchanged;
+            // multi-session partial failures must retain Intent so detach/crash recovery restores every session.
             bool confirmedOriginal = !verify.SessionFound ||
-                                     (verify.Error is null && Math.Abs(verify.Volume - originalVol) <= 0.02f);
+                                     (verify.Error is null && verify.MatchedSessionCount <= 1 && Math.Abs(verify.Volume - originalVol) <= 0.02f);
             stages[MutationKey.AudioVolume] = confirmedOriginal ? MutationStage.DegradedNoEffect : MutationStage.Intent;
         }
 
