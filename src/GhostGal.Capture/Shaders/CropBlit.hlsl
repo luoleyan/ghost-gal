@@ -5,7 +5,7 @@ cbuffer CropParams : register(b0)
 {
     float4 CropRect;     // (x, y, width, height) in [0..1]
     float4 QuadRect;     // (offsetX, offsetY, scaleX, scaleY) in [0..1]
-    float4 FilterParams; // x = DesaturationAmount in [0..1], yzw reserved
+    float4 FilterParams; // x = Desaturation [0..1], y = Dimming [0..0.75], z = PrivacyBlur [0..1], w = TexelScale
 };
 
 struct VSOut
@@ -32,8 +32,33 @@ float4 PSMain(VSOut input) : SV_Target
     }
 
     float2 sampleUv = CropRect.xy + local * CropRect.zw;
-    float4 color = SourceTex.Sample(LinearClamp, sampleUv);
-    float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
-    float3 finalRgb = lerp(color.rgb, float3(luma, luma, luma), saturate(FilterParams.x));
-    return float4(finalRgb, 1.0);
+    float3 rgb;
+    float blur = saturate(FilterParams.z);
+    if (blur > 0.001)
+    {
+        float2 minUv = CropRect.xy;
+        float2 maxUv = CropRect.xy + CropRect.zw;
+        float radius = blur * max(FilterParams.w * 7.5, 0.0055);
+        float2 dx = float2(radius, 0.0);
+        float2 dy = float2(0.0, radius);
+
+        rgb  = SourceTex.Sample(LinearClamp, sampleUv).rgb * 0.25;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv + dx, minUv, maxUv)).rgb * 0.125;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv - dx, minUv, maxUv)).rgb * 0.125;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv + dy, minUv, maxUv)).rgb * 0.125;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv - dy, minUv, maxUv)).rgb * 0.125;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv + dx + dy, minUv, maxUv)).rgb * 0.0625;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv + dx - dy, minUv, maxUv)).rgb * 0.0625;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv - dx + dy, minUv, maxUv)).rgb * 0.0625;
+        rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv - dx - dy, minUv, maxUv)).rgb * 0.0625;
+    }
+    else
+    {
+        rgb = SourceTex.Sample(LinearClamp, sampleUv).rgb;
+    }
+
+    float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    float3 finalRgb = lerp(rgb, float3(luma, luma, luma), saturate(FilterParams.x));
+    float brightness = 1.0 - clamp(FilterParams.y, 0.0, 0.75);
+    return float4(finalRgb * brightness, 1.0);
 }

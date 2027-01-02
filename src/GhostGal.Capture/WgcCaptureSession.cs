@@ -161,6 +161,37 @@ public sealed class WgcCaptureSession : IDisposable
         return drained;
     }
 
+    /// <summary>
+    /// Prompts Windows Graphics Capture to emit an immediate fresh frame even when the target window
+    /// is completely static (e.g., idle ADV dialogue scene on TextDisguise entry or manual ForceOcrRescan).
+    /// Strictly no-op when paused, not started, or disposed.
+    /// </summary>
+    public bool RequestFreshFrame()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _paused || _framePool is null || _winrtDevice is null ||
+                _lastSize.Width <= 0 || _lastSize.Height <= 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                _framePool.Recreate(
+                    _winrtDevice,
+                    DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                    numberOfBuffers: 2,
+                    _lastSize);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public async Task<(long? FirstFrameMs, bool TimedOut, WgcBorderlessStatus? Status)> ResumeAsync(TimeSpan timeout)
     {
         string accessStatus = await ResolveBorderlessAccessStatusAsync(TimeSpan.FromMilliseconds(1500)).ConfigureAwait(false);
