@@ -239,3 +239,53 @@ public static class CandidateSearchFilter
         return true;
     }
 }
+
+/// <summary>
+/// Deterministic, WCAG-checked muted office color palette for differentiating dialogue speakers
+/// without breaking Terminal / IDE / Spreadsheet disguise cohesion across Dark and Light themes.
+/// </summary>
+public static class SpeakerColorPalette
+{
+    private static readonly RgbColor[] DarkSwatches =
+    [
+        new(110, 205, 255), // Sky Blue (lum ~0.55)
+        new(112, 224, 178), // Mint Emerald
+        new(244, 194, 118), // Warm Amber
+        new(196, 168, 255), // Soft Lavender
+        new(255, 164, 178), // Muted Coral
+        new(142, 218, 224), // Teal Cyan
+        new(208, 222, 126), // Sage Lime
+        new(236, 180, 226), // Dusty Rose
+    ];
+
+    private static readonly RgbColor[] LightSwatches =
+    [
+        new(11, 102, 178),  // Deep Cerulean (lum ~0.13)
+        new(13, 122, 92),   // Deep Forest Teal
+        new(158, 92, 16),   // Deep Ochre
+        new(104, 68, 176),  // Deep Indigo
+        new(166, 48, 72),   // Deep Burgundy
+        new(14, 116, 132),  // Deep Cyan
+        new(86, 116, 22),   // Deep Olive
+        new(138, 56, 124),  // Deep Plum
+    ];
+
+    public static RgbColor Resolve(string? speaker, ResolvedTheme theme)
+    {
+        var palette = theme == ResolvedTheme.Dark ? DarkSwatches : LightSwatches;
+        if (string.IsNullOrWhiteSpace(speaker))
+        {
+            return palette[0];
+        }
+
+        string trimmed = speaker.Trim();
+        uint hash = 2166136261u;
+        foreach (char ch in trimmed)
+        {
+            hash ^= ch;
+            hash *= 16777619u;
+        }
+
+        return palette[hash % (uint)palette.Length];
+    }
+}

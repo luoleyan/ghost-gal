@@ -348,10 +348,10 @@ public sealed class M3OcrAndTranslationCoreTests
     [Fact]
     public void M2CustomHotkeysMigration_AppendsMissingM3ActionsAsUnboundWithoutOverwritingExisting()
     {
-        // Important #5 RED repro: M2 CustomHotkeys (14 entries missing ToggleTextDisguise & PeekVisual)
-        // must preserve all 14 custom bindings and append the 2 M3 actions as unbound (VK=0).
+        // M2 CustomHotkeys (14 entries up to OpacityDown) must preserve all 14 custom bindings
+        // and append newer M3/M6 actions as unbound (VK=0).
         var m2Custom = HotkeyPresets.GetPreset(HotkeyPresetKind.DefaultSafe)
-            .Where(b => b.Action != HotkeyAction.ToggleTextDisguise && b.Action != HotkeyAction.PeekVisual)
+            .Where(b => (int)b.Action <= (int)HotkeyAction.OpacityDown)
             .ToList();
         Assert.Equal(14, m2Custom.Count);
 
@@ -359,6 +359,8 @@ public sealed class M3OcrAndTranslationCoreTests
         Assert.Equal(Enum.GetValues<HotkeyAction>().Length, migrated.Count);
         Assert.Contains(migrated, b => b.Action == HotkeyAction.ToggleTextDisguise && b.VirtualKey == 0);
         Assert.Contains(migrated, b => b.Action == HotkeyAction.PeekVisual && b.VirtualKey == 0);
+        Assert.Contains(migrated, b => b.Action == HotkeyAction.CycleDisguiseSkin && b.VirtualKey == 0);
+        Assert.Contains(migrated, b => b.Action == HotkeyAction.ForceOcrRescan && b.VirtualKey == 0);
         Assert.Equal(m2Custom[0], migrated[0]);
     }
 

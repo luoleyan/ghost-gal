@@ -60,6 +60,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private readonly DialogueHistoryRing _dialogueHistory = new(200);
     private readonly TranslationProviderFactory _translationFactory;
     private readonly TranslationCoordinator _translationCoordinator;
+    private readonly PersistentTranslationCacheStore _translationCacheStore;
+    private readonly object _cachePersistLock = new();
+    private readonly object _cacheIoLock = new();
+    private readonly System.Threading.Timer _cacheFlushTimer;
     private readonly bool _hasTranslationOverride;
     private readonly PeekVisualController _peekController = new();
     private readonly TopmostGuard _topmostGuard = new();
@@ -74,12 +78,17 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private DispatcherTimer? _runtimeTimer;
     private CandidateWindowInfo? _attachedTarget;
     private GameProfile? _activeProfile;
+    private string? _loadedCacheProfileKey;
+    private long _cacheGeneration;
+    private bool _translationCacheDirty;
+    private bool _cacheTimerDisposed;
     private AppSettings _currentSettings;
     private IReadOnlyList<HotkeyRegistrationResult> _lastHotkeyResults = [];
     private PreBossState? _preBossState;
     private bool? _restoreClickThroughAfterBossPeek;
     private CancellationTokenSource? _ocrCts;
     private OverlayViewMode? _pendingModeAfterRoiCrop;
+    private int _manualRescanBannerPending;
     private long _ocrInvocationCount;
     private long _lifecycleEpoch;
     private long _lastFgHwnd;
@@ -111,10 +120,21 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public string? ActiveWarning => _warnings.FormatCombined();
 
     public bool IsTargetMuted => _isMutedUi;
+    public float? CurrentTargetVolume => _activeProfile?.TargetVolume;
+    public float? GetTargetLiveVolume()
+    {
+        if (_attachedTarget is null) return null;
+        var st = _audio.TryGetProcessAudioState(_attachedTarget.Pid);
+        return st.SessionFound && float.IsFinite(st.Volume) ? Math.Clamp(st.Volume, 0.0f, 1.0f) : null;
+    }
+    public int CacheEntryCount => _translationCoordinator.CacheEntryCount;
+    public long CacheHitCount => _translationCoordinator.CacheHitCount;
     public event Action<string?>? WarningChanged;
     public event Action<OverlayRunState>? RunStateChanged;
     public event Action<bool>? ClickThroughChanged;
     public event Action<bool>? MuteChanged;
+    public event Action<float?>? TargetVolumeChanged;
+    public event Action? CacheStatsChanged;
     public event Action? RoiCropRequested;
     public event Action? ControlCenterRequested;
     public event Action<string, string>? QuickGlossaryAddRequested;
@@ -133,7 +153,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         ISecretStore? secretStore = null,
         IOcrEngine? ocrEngineOverride = null,
         ITranslationBackend? translationBackendOverride = null,
-        string? onnxModelsDir = null)
+        string? onnxModelsDir = null,
+        string? translationCacheDir = null)
     {
         string appDataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -149,6 +170,10 @@ public sealed class AppLifecycleCoordinator : IDisposable
             ? Path.Combine(appDataDir, "settings.json")
             : settingsStorePath);
         _secretStore = secretStore ?? new DpapiSecretStore(Path.Combine(appDataDir, "secrets.bin"));
+        _translationCacheStore = new PersistentTranslationCacheStore(
+            string.IsNullOrWhiteSpace(translationCacheDir) ? Path.Combine(appDataDir, "cache") : translationCacheDir,
+            maxEntries: 2000);
+        _cacheFlushTimer = new System.Threading.Timer(_ => FlushActiveTranslationCache(), null, Timeout.Infinite, Timeout.Infinite);
 
         _audio = audio ?? new WasapiProcessAudioController();
         _taskbar = taskbar ?? ShellTaskbarTabController.Instance;
@@ -188,7 +213,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         var initialBackend = translationBackendOverride ?? _translationFactory.Create(initialCfg);
         _translationCoordinator = new TranslationCoordinator(
             initialBackend,
-            cacheCapacity: 512,
+            cacheCapacity: 2000,
             providerId: _hasTranslationOverride ? null : initialCfg.Provider);
         if (!_hasTranslationOverride)
         {
@@ -197,6 +222,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 initialCfg.FallbackProvider == TranslationProviderId.None ? null : initialCfg.FallbackProvider);
         }
         _translationCoordinator.Completed += OnTranslationCompleted;
+        _translationCoordinator.CacheMutated += OnTranslationCacheMutated;
 
         _wgc.TargetClosed += OnCapturedTargetClosed;
     }
@@ -427,7 +453,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public string BuildSanitizedDiagnosticBundle()
     {
         var version = typeof(AppLifecycleCoordinator).Assembly.GetName().Version;
-        string versionText = version is null ? "0.5.0" : $"{version.Major}.{version.Minor}.{version.Build}";
+        string versionText = version is null ? "0.6.0" : $"{version.Major}.{version.Minor}.{version.Build}";
         string backend = _host?.Renderer.ActiveBackend.ToString() ?? "NotAttached";
         string borderless = LastBorderlessStatus is { } bs
             ? $"Api={bs.ApiAvailable}, Access={bs.AccessStatus}, Set={bs.PropertySetSucceeded}, Notes={bs.Notes}"
@@ -443,6 +469,11 @@ public sealed class AppLifecycleCoordinator : IDisposable
             _secretStore.GetSecret(TranslationSecretKeys.DeepLApiKey)?.Trim(),
         ];
 
+        string volSummary = _activeProfile?.TargetVolume is { } tv
+            ? $"{Math.Round(tv * 100):0}% (Muted={_isMutedUi})"
+            : $"Unchanged (Muted={_isMutedUi})";
+        string cacheSummary = $"{CacheEntryCount} entries, {CacheHitCount} hits";
+
         return DiagnosticBundleBuilder.Build(
             appVersion: versionText,
             osDescription: System.Runtime.InteropServices.RuntimeInformation.OSDescription,
@@ -454,7 +485,261 @@ public sealed class AppLifecycleCoordinator : IDisposable
             activeWarnings: ActiveWarning,
             hotkeysSummary: hotkeys,
             entries: Log.Snapshot(),
-            secretsToScrub: secrets);
+            secretsToScrub: secrets,
+            targetVolumeSummary: volSummary,
+            cacheStatsSummary: cacheSummary);
+    }
+
+    public bool SetTargetVolume(float? volume01)
+    {
+        if (_attachedTarget is null || _activeProfile is null) return false;
+        float? normalized = volume01.HasValue && float.IsFinite(volume01.Value)
+            ? Math.Clamp(volume01.Value, 0.0f, 1.0f)
+            : null;
+
+        bool ok = TargetWindowStower.SetManualAudioVolume(_attachedTarget.Pid, normalized, _journalPath, _audio);
+        bool effectivelyRestoredToDefault = false;
+        if (!ok && !normalized.HasValue)
+        {
+            // Only clear saved TargetVolume on reset when no live audio session exists to restore;
+            // if a live session exists and WASAPI rejected restore, keep TargetVolume intact so UI/profile stay honest.
+            var live = _audio.TryGetProcessAudioState(_attachedTarget.Pid);
+            effectivelyRestoredToDefault = !live.SessionFound;
+        }
+
+        if (ok || effectivelyRestoredToDefault)
+        {
+            UpdateActiveProfile(p => p with { TargetVolume = normalized });
+            TargetVolumeChanged?.Invoke(normalized);
+            Log.Add("Info", normalized.HasValue
+                ? $"Target process volume set to {Math.Round(normalized.Value * 100):0}%."
+                : "Target process volume restored to original level.");
+            return true;
+        }
+
+        Log.Add("Warn", normalized.HasValue
+            ? $"目标游戏音频会话尚未就绪，未能应用音量 ({Math.Round(normalized.Value * 100):0}%)。"
+            : "目标游戏音量恢复失败（音频会话无响应），已保留当前设置以便重试。");
+        return false;
+    }
+
+    public void SetDimming(float amount)
+    {
+        float clamped = float.IsFinite(amount) ? Math.Clamp(amount, 0.0f, GameProfile.MaxDimmingAmount) : 0.0f;
+        _host?.Renderer.SetDimming(clamped);
+        if (_activeProfile is not null)
+        {
+            UpdateActiveProfile(p => p with { DimmingAmount = clamped });
+        }
+    }
+
+    public void SetPrivacyBlur(float amount)
+    {
+        float clamped = float.IsFinite(amount) ? Math.Clamp(amount, 0.0f, 1.0f) : 0.0f;
+        _host?.Renderer.SetPrivacyBlur(clamped);
+        if (_activeProfile is not null)
+        {
+            UpdateActiveProfile(p => p with { PrivacyBlurAmount = clamped });
+        }
+    }
+
+    public DisguiseSkinKind? CycleDisguiseSkin()
+    {
+        if (_activeProfile is null) return null;
+        var next = _activeProfile.ActiveSkin switch
+        {
+            DisguiseSkinKind.Terminal => DisguiseSkinKind.IdeComment,
+            DisguiseSkinKind.IdeComment => DisguiseSkinKind.MinimalReader,
+            DisguiseSkinKind.MinimalReader => DisguiseSkinKind.SpreadsheetLog,
+            _ => DisguiseSkinKind.Terminal,
+        };
+        UpdateActiveProfile(p => p with { ActiveSkin = next });
+        Log.Add("Info", $"Cycled disguise skin -> {next}.");
+        return next;
+    }
+
+    public bool ForceOcrRescan()
+    {
+        if (_attachedTarget is null || _host is null || _activeProfile is null ||
+            SessionState.RunState != OverlayRunState.AttachedActive ||
+            SessionState.CurrentViewMode != OverlayViewMode.TextDisguise ||
+            _peekController.IsPeeking ||
+            !_roiSampler.IsActive)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _manualRescanBannerPending, 1);
+        _roiSampler.RequestForceSample();
+        if (!_wgc.RequestFreshFrame())
+        {
+            Volatile.Write(ref _manualRescanBannerPending, 0);
+            if (_host.IsShowingDisguise)
+            {
+                _host.DisguiseView.SetStatusBanner("强制重扫失败：无法触发捕获刷新", isError: true);
+            }
+            Log.Add("Warn", "Manual ForceOcrRescan aborted because WGC RequestFreshFrame failed.");
+            return false;
+        }
+
+        if (_host.IsShowingDisguise)
+        {
+            _host.DisguiseView.SetStatusBanner("正在强制重扫当前对话...");
+        }
+        Log.Add("Info", "Manual ForceOcrRescan triggered.");
+        return true;
+    }
+
+    public void UpdateOcrNoiseFilter(bool stripControlSymbols, IReadOnlyList<string> customTerms)
+    {
+        if (_activeProfile is null) return;
+        UpdateActiveProfile(p => p with
+        {
+            StripOcrControlSymbols = stripControlSymbols,
+            OcrNoiseTerms = customTerms?.ToList() ?? new List<string>(),
+        });
+    }
+
+    public void ClearActiveGameTranslationCache()
+    {
+        if (_disposed) return;
+        string? keyToDelete;
+        lock (_cacheIoLock)
+        {
+            lock (_cachePersistLock)
+            {
+                _cacheGeneration++;
+                if (!_cacheTimerDisposed)
+                {
+                    _cacheFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                }
+                _translationCacheDirty = false;
+                _translationCoordinator.LoadCacheSnapshot([]);
+                keyToDelete = _loadedCacheProfileKey;
+            }
+            if (!string.IsNullOrWhiteSpace(keyToDelete))
+            {
+                _translationCacheStore.Delete(keyToDelete);
+            }
+        }
+        CacheStatsChanged?.Invoke();
+        Log.Add("Info", "Cleared persistent translation cache for active game.");
+    }
+
+    public CandidateWindowInfo? FindReconnectableLastCandidate(IReadOnlyList<CandidateWindowInfo> candidates)
+    {
+        if (HasUnresolvedJournal() || SessionState.RunState != OverlayRunState.Detached)
+        {
+            return null;
+        }
+
+        string? lastKey = _currentSettings.LastAttachedProfileKey;
+        string? lastExe = _currentSettings.SanitizedLastAttachedExeName;
+        if (string.IsNullOrWhiteSpace(lastKey) && string.IsNullOrWhiteSpace(lastExe))
+        {
+            return null;
+        }
+
+        foreach (var c in candidates)
+        {
+            if (c.IsElevatedOrInaccessible) continue;
+            string candKey = ProfileKeyHelper.ComputeExeHash(
+                string.IsNullOrWhiteSpace(c.ExePath) ? c.ProcessName : c.ExePath);
+            if (!string.IsNullOrWhiteSpace(lastKey) && string.Equals(candKey, lastKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return c;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(lastExe))
+        {
+            foreach (var c in candidates)
+            {
+                if (c.IsElevatedOrInaccessible) continue;
+                if (string.Equals(c.ProcessName, lastExe, StringComparison.OrdinalIgnoreCase))
+                {
+                    return c;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public AttachResult QuickReconnectLastGame(NativeOverlayWindowHost host)
+    {
+        if (HasUnresolvedJournal())
+        {
+            return new AttachResult(false, null, "检测到上次未完成恢复的 active-session.json，请先执行安全恢复。");
+        }
+
+        var candidates = TargetWindowInspector.EnumerateCandidateWindows(host.TopHwnd);
+        var match = FindReconnectableLastCandidate(candidates);
+        if (match is null)
+        {
+            return new AttachResult(false, null, "上次游玩的游戏当前未运行或处于高权限 UIPI 隔离状态。");
+        }
+
+        var saved = FindProfileForCandidate(match);
+        var strategy = saved?.StowStrategy ?? RecoveryDefaults.DefaultStowStrategy;
+        return Attach(match, strategy, host);
+    }
+
+    private void OnTranslationCacheMutated()
+    {
+        if (_disposed) return;
+        lock (_cachePersistLock)
+        {
+            if (_cacheTimerDisposed || string.IsNullOrWhiteSpace(_loadedCacheProfileKey)) return;
+            _cacheGeneration++;
+            _translationCacheDirty = true;
+            _cacheFlushTimer.Change(2000, Timeout.Infinite);
+        }
+        try { _dispatcher.BeginInvoke(() => CacheStatsChanged?.Invoke()); } catch { }
+    }
+
+    private void FlushActiveTranslationCache()
+    {
+        lock (_cacheIoLock)
+        {
+            string? key;
+            long capturedGen;
+            IReadOnlyList<KeyValuePair<string, string>>? snapshot;
+            lock (_cachePersistLock)
+            {
+                if (!_cacheTimerDisposed)
+                {
+                    _cacheFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                }
+                if (!_translationCacheDirty || string.IsNullOrWhiteSpace(_loadedCacheProfileKey))
+                {
+                    return;
+                }
+                key = _loadedCacheProfileKey;
+                capturedGen = _cacheGeneration;
+                snapshot = _translationCoordinator.ExportCacheSnapshot();
+            }
+
+            try
+            {
+                _translationCacheStore.Save(key, snapshot);
+                lock (_cachePersistLock)
+                {
+                    if (_cacheGeneration == capturedGen)
+                    {
+                        _translationCacheDirty = false;
+                    }
+                    else if (_translationCacheDirty && !_cacheTimerDisposed && !string.IsNullOrWhiteSpace(_loadedCacheProfileKey))
+                    {
+                        _cacheFlushTimer.Change(2000, Timeout.Infinite);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Add("Warn", $"Failed to save persistent translation cache: {PathSanitizer.SanitizeText(ex.Message)}");
+            }
+        }
     }
 
     public void ClearTranslationSecret(TranslationProviderId provider)
@@ -604,6 +889,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         PublishWarnings();
+        _host?.DisguiseView.UpdateHotkeyTooltips(bindings);
         HotkeysChanged?.Invoke(_lastHotkeyResults);
         return _lastHotkeyResults;
     }
@@ -646,11 +932,16 @@ public sealed class AppLifecycleCoordinator : IDisposable
             }
             else
             {
-                profile = (GameProfile.CreateDefault(profileKey, target.ProcessName) with
+                var detected = EngineHeuristicDetector.Detect(target.ClassName, target.ProcessName);
+                profile = (GameProfile.CreateDefault(profileKey, target.ProcessName, detected.Preset) with
                 {
                     StowStrategy = strategy,
                     BossKeyHideTargetWindow = strategy != StowStrategy.KeepInPlace,
                 }).Normalize();
+                if (detected.IsConfident)
+                {
+                    Log.Add("Info", $"Engine heuristic matched {detected.EngineDisplayName} ({detected.Preset}) for {profile.ExeFileName}.");
+                }
             }
 
             var stow = TargetWindowStower.Stow(
@@ -687,6 +978,43 @@ public sealed class AppLifecycleCoordinator : IDisposable
             SessionState.MarkAttached(target.Hwnd, strategy);
             SessionState.SetViewMode(OverlayViewMode.FullVisual);
 
+            // Load per-game persistent translation cache into memory.
+            var persistedEntries = _translationCacheStore.Load(profile.ProfileKey, out string? cacheWarn);
+            lock (_cacheIoLock)
+            {
+                lock (_cachePersistLock)
+                {
+                    _cacheGeneration++;
+                    _loadedCacheProfileKey = profile.ProfileKey;
+                    _translationCacheDirty = false;
+                    _translationCoordinator.LoadCacheSnapshot(persistedEntries);
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(cacheWarn))
+            {
+                Log.Add("Warn", cacheWarn);
+            }
+            CacheStatsChanged?.Invoke();
+
+            // Apply saved per-game custom volume via write-ahead journal if configured.
+            if (profile.TargetVolume.HasValue)
+            {
+                bool volApplied = TargetWindowStower.SetManualAudioVolume(target.Pid, profile.TargetVolume.Value, _journalPath, _audio);
+                if (!volApplied)
+                {
+                    Log.Add("Warn", $"目标游戏音频会话尚未就绪，暂未应用已保存的预设音量 ({Math.Round(profile.TargetVolume.Value * 100):0}%)。");
+                }
+            }
+            TargetVolumeChanged?.Invoke(profile.TargetVolume);
+
+            // Remember last attached game (sanitized filename + profile key only, zero local path).
+            _currentSettings = _currentSettings with
+            {
+                LastAttachedProfileKey = profile.ProfileKey,
+                LastAttachedExeName = profile.ExeFileName,
+            };
+            try { _settingsStore.Save(_currentSettings); } catch { }
+
             _topmostGuard.ResetBackoff();
             _dodge = new DodgeAnimator(profile.NormalAlpha, profile.DodgedAlpha, lerpFactor: 0.25);
             _dodge.Reset(profile.NormalAlpha);
@@ -694,6 +1022,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.SetDisplaySurfaceMode(showDisguise: false);
             host.Renderer.SetCropRect(null);
             host.Renderer.SetDesaturation(profile.DesaturationAmount);
+            host.Renderer.SetDimming(profile.DimmingAmount);
+            host.Renderer.SetPrivacyBlur(profile.PrivacyBlurAmount);
             if (profile.ModeBounds.TryGetValue(OverlayViewMode.FullVisual, out var savedFullBounds))
             {
                 host.SetBounds(ClampBoundsToActiveMonitors(savedFullBounds));
@@ -750,6 +1080,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _pendingModeAfterRoiCrop = null;
+        Volatile.Write(ref _manualRescanBannerPending, 0);
         var peekExit = _peekController.ExitPeek();
         if (peekExit.WasPeeking)
         {
@@ -789,6 +1120,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _activeProfile.CustomDisguiseStatusText,
                 _activeProfile.StealthAutoHideButtons);
             _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
+            _host.DisguiseView.UpdateHotkeyTooltips(GetActiveHotkeyBindings());
             _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
 
             if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
@@ -801,6 +1133,9 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _activeProfile.DialogueRoi!.Value,
                 _activeProfile.SpeakerRoi,
                 OnStableRoiCaptured);
+            // Prompt an immediate fresh WGC frame so completely static ADV dialogue scenes read right away.
+            _roiSampler.RequestForceSample();
+            _wgc.RequestFreshFrame();
         }
         else
         {
@@ -935,6 +1270,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             _roiSampler.Enable(_host.Renderer.Device, _activeProfile.DialogueRoi.Value, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
             _roiSampler.NotifyAdvanceTriggered();
+            _wgc.RequestFreshFrame();
         }
         Log.Add("Info", $"Exited PeekVisual back to TextDisguise (restoredClickThrough={exit.RestoreClickThrough}).");
     }
@@ -1062,6 +1398,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             {
                 _host.SetDisplaySurfaceMode(showDisguise: true);
                 _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+                _roiSampler.RequestForceSample();
+                _wgc.RequestFreshFrame();
             }
             else
             {
@@ -1082,11 +1420,18 @@ public sealed class AppLifecycleCoordinator : IDisposable
             if (_activeProfile?.DialogueRoi is { } roi)
             {
                 _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+                _roiSampler.RequestForceSample();
+                _wgc.RequestFreshFrame();
             }
         }
     }
 
-    public void PreviewVisualSettings(byte? normalAlpha = null, byte? dodgedAlpha = null, float? desaturation = null)
+    public void PreviewVisualSettings(
+        byte? normalAlpha = null,
+        byte? dodgedAlpha = null,
+        float? desaturation = null,
+        float? dimming = null,
+        float? privacyBlur = null)
     {
         if (normalAlpha.HasValue)
         {
@@ -1108,6 +1453,18 @@ public sealed class AppLifecycleCoordinator : IDisposable
         {
             float clamped = float.IsFinite(desaturation.Value) ? Math.Clamp(desaturation.Value, 0.0f, 1.0f) : 0.0f;
             _host?.Renderer.SetDesaturation(clamped);
+        }
+
+        if (dimming.HasValue)
+        {
+            float clamped = float.IsFinite(dimming.Value) ? Math.Clamp(dimming.Value, 0.0f, GameProfile.MaxDimmingAmount) : 0.0f;
+            _host?.Renderer.SetDimming(clamped);
+        }
+
+        if (privacyBlur.HasValue)
+        {
+            float clamped = float.IsFinite(privacyBlur.Value) ? Math.Clamp(privacyBlur.Value, 0.0f, 1.0f) : 0.0f;
+            _host?.Renderer.SetPrivacyBlur(clamped);
         }
     }
 
@@ -1145,6 +1502,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         _host?.Renderer.SetDesaturation(next.DesaturationAmount);
+        _host?.Renderer.SetDimming(next.DimmingAmount);
+        _host?.Renderer.SetPrivacyBlur(next.PrivacyBlurAmount);
         if (_host is not null && _host.IsShowingDisguise)
         {
             _host.DisguiseView.ApplyDisguiseAppearance(
@@ -1224,6 +1583,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
             if (!dlgRes.Succeeded)
             {
+                Volatile.Write(ref _manualRescanBannerPending, 0);
                 string warnMsg = dlgRes.Warning ?? "OCR 识别失败";
                 _ = _dispatcher.BeginInvoke(() =>
                 {
@@ -1259,8 +1619,32 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
             if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
 
-            var stabilized = _stabilizer.Process(dlgRes.Text, speakerText, _clock.ElapsedMilliseconds);
-            if (stabilized is null) return;
+            var stabilized = _stabilizer.Process(
+                dlgRes.Text,
+                speakerText,
+                _clock.ElapsedMilliseconds,
+                stripControlSymbols: profile.StripOcrControlSymbols,
+                customNoiseTerms: profile.OcrNoiseTerms);
+            bool wasManualRescan = Interlocked.Exchange(ref _manualRescanBannerPending, 0) != 0;
+            if (stabilized is null)
+            {
+                if (wasManualRescan)
+                {
+                    bool noTextRecognized = string.IsNullOrWhiteSpace(dlgRes.Text);
+                    string bannerText = noTextRecognized
+                        ? $"重扫完成（未识别到文字 · {dlgRes.ElapsedMs}ms）"
+                        : $"重扫完成（台词未变化 · {dlgRes.ElapsedMs}ms）";
+                    _ = _dispatcher.BeginInvoke(() =>
+                    {
+                        if (!IsOcrPipelineStillCurrent(expectedEpoch, ct)) return;
+                        if (_host is not null && _host.IsShowingDisguise)
+                        {
+                            _host.DisguiseView.SetStatusBanner(bannerText);
+                        }
+                    });
+                }
+                return;
+            }
 
             var tConfig = _currentSettings.EffectiveTranslationConfig;
             bool shouldTranslate = profile.TranslationMode != TranslationMode.OriginalOnly &&
@@ -1362,6 +1746,11 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 {
                     _host.DisguiseView.SetStatusBanner(outcome.ErrorMessage ?? "翻译失败（已保留原文）", isError: true);
                 }
+            }
+
+            if (outcome.FromCache)
+            {
+                CacheStatsChanged?.Invoke();
             }
 
             if (updated is not null)
@@ -1506,6 +1895,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     {
         if (_attachedTarget is null || !SessionState.TryEnterBossHidden()) return false;
         Interlocked.Increment(ref _lifecycleEpoch);
+        Volatile.Write(ref _manualRescanBannerPending, 0);
 
         // Spec Section 3.2: immediately abort PeekVisual (preserving pre-Peek lock for restore),
         // stop ROI diff/OCR, cancel in-flight translations, schedule ONNX unload!
@@ -1617,6 +2007,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 SetClickThrough(restoreCt);
             }
             _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
+            _roiSampler.RequestForceSample();
         }
         _restoreClickThroughAfterBossPeek = null;
 
@@ -1667,6 +2058,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
     public RestoreReport DetachAndRestore()
     {
         Interlocked.Increment(ref _lifecycleEpoch);
+        Volatile.Write(ref _manualRescanBannerPending, 0);
         RestoreReport report;
         try
         {
@@ -1697,8 +2089,26 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 try { _host.SetDisplaySurfaceMode(showDisguise: false); } catch { }
                 try { _host.Renderer.SetCropRect(null); } catch { }
                 try { _host.Renderer.SetDesaturation(0f); } catch { }
+                try { _host.Renderer.SetDimming(0f); } catch { }
+                try { _host.Renderer.SetPrivacyBlur(0f); } catch { }
                 try { _host.SetClickThrough(false); } catch { }
                 try { _host.SetVisible(false); } catch { }
+            }
+
+            FlushActiveTranslationCache();
+            lock (_cacheIoLock)
+            {
+                lock (_cachePersistLock)
+                {
+                    _cacheGeneration++;
+                    if (!_cacheTimerDisposed)
+                    {
+                        _cacheFlushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                    }
+                    _loadedCacheProfileKey = null;
+                    _translationCacheDirty = false;
+                    _translationCoordinator.LoadCacheSnapshot([]);
+                }
             }
 
             _attachedTarget = null;
@@ -1711,6 +2121,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             try { RunStateChanged?.Invoke(OverlayRunState.Detached); } catch { }
             try { ProfileChanged?.Invoke(null); } catch { }
             try { ViewModeChanged?.Invoke(OverlayViewMode.FullVisual); } catch { }
+            try { TargetVolumeChanged?.Invoke(null); } catch { }
+            try { CacheStatsChanged?.Invoke(); } catch { }
         }
         finally
         {
@@ -1946,6 +2358,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
             case HotkeyAction.PeekVisual:
                 TogglePeekVisual();
                 break;
+            case HotkeyAction.CycleDisguiseSkin:
+                CycleDisguiseSkin();
+                break;
+            case HotkeyAction.ForceOcrRescan:
+                ForceOcrRescan();
+                break;
         }
     }
 
@@ -2029,6 +2447,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private void OnChromeBossKeyRequested() => EnterBossHidden();
     private void OnChromeDetachRequested() => DetachAndRestore();
     private void OnDisguiseAdvanceRequested() => ExecuteGameAction(GameActionType.Next);
+    private void OnDisguiseCycleSkinRequested() => CycleDisguiseSkin();
+    private void OnDisguiseForceRescanRequested() => ForceOcrRescan();
     private void OnDisguiseRetranslateRequested(long sequenceId) => ForceRetranslateEntry(sequenceId);
     private void OnDisguiseAddGlossaryRequested(string source, string suggestedTarget)
     {
@@ -2042,6 +2462,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.DisguiseView.PeekRequested += OnChromePeekRequested;
         host.DisguiseView.AdvanceRequested += OnDisguiseAdvanceRequested;
         host.DisguiseView.ControlCenterRequested += OnChromeControlCenterRequested;
+        host.DisguiseView.CycleSkinRequested += OnDisguiseCycleSkinRequested;
+        host.DisguiseView.ForceRescanRequested += OnDisguiseForceRescanRequested;
         host.DisguiseView.RetranslateRequested += OnDisguiseRetranslateRequested;
         host.DisguiseView.AddGlossaryRequested += OnDisguiseAddGlossaryRequested;
         _disguiseEventsWired = true;
@@ -2082,6 +2504,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.DisguiseView.PeekRequested -= OnChromePeekRequested;
             host.DisguiseView.AdvanceRequested -= OnDisguiseAdvanceRequested;
             host.DisguiseView.ControlCenterRequested -= OnChromeControlCenterRequested;
+            host.DisguiseView.CycleSkinRequested -= OnDisguiseCycleSkinRequested;
+            host.DisguiseView.ForceRescanRequested -= OnDisguiseForceRescanRequested;
             host.DisguiseView.RetranslateRequested -= OnDisguiseRetranslateRequested;
             host.DisguiseView.AddGlossaryRequested -= OnDisguiseAddGlossaryRequested;
             _disguiseEventsWired = false;
@@ -2094,7 +2518,24 @@ public sealed class AppLifecycleCoordinator : IDisposable
         _disposed = true;
         _wgc.TargetClosed -= OnCapturedTargetClosed;
         _translationCoordinator.Completed -= OnTranslationCompleted;
+        _translationCoordinator.CacheMutated -= OnTranslationCacheMutated;
+        // DetachAndRestore() stops WGC/OCR/translation and flushes any dirty translation cache
+        // while _cacheFlushTimer is still alive, preventing timer disposal races or skipped detach.
         try { DetachAndRestore(); } catch { }
+        lock (_cachePersistLock)
+        {
+            _cacheTimerDisposed = true;
+            try { _cacheFlushTimer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        }
+        try
+        {
+            using var timerDone = new ManualResetEvent(false);
+            if (_cacheFlushTimer.Dispose(timerDone))
+            {
+                timerDone.WaitOne(2000);
+            }
+        }
+        catch { }
         _roiSampler.Dispose();
         _translationCoordinator.Dispose();
         _translationFactory.Dispose();

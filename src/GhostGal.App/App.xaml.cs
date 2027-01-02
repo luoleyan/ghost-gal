@@ -69,12 +69,30 @@ public partial class App : System.Windows.Application
             TryEmergencyRestoreOnExit(allowUiTeardown: false);
 
         _tray = new TrayIconService();
+        _tray.MenuOpening += RefreshTrayQuickReconnect;
+        _tray.QuickReconnectRequested += () =>
+        {
+            if (_overlayHost is null) return;
+            var res = _coordinator.QuickReconnectLastGame(_overlayHost);
+            if (!res.Succeeded)
+            {
+                _tray.ShowBalloon("GhostGal 一键重连", res.ErrorMessage ?? "未找到可重连的目标窗口", System.Windows.Forms.ToolTipIcon.Warning);
+            }
+            else
+            {
+                _picker?.Hide();
+                _controlCenter?.RefreshAll();
+            }
+        };
         _tray.OpenPickerRequested += ShowPickerWindow;
         _tray.ControlCenterRequested += ShowControlCenterWindow;
         _tray.NextCornerRequested += () => _coordinator.TeleportToNextCorner();
         _tray.ToggleDisguiseRequested += () => _coordinator.ToggleTextDisguiseViewMode();
         _tray.SwitchViewModeRequested += mode => _coordinator.TrySwitchViewMode(mode);
+        _tray.CycleSkinRequested += () => _coordinator.CycleDisguiseSkin();
+        _tray.ForceRescanRequested += () => _coordinator.ForceOcrRescan();
         _tray.ToggleMuteRequested += () => _coordinator.ToggleTargetMute();
+        _tray.SetTargetVolumeRequested += vol => _coordinator.SetTargetVolume(vol);
         _tray.PeekVisualRequested += () => _coordinator.TogglePeekVisual();
         _tray.HideBossRequested += () => _coordinator.EnterBossHidden();
         _tray.ShowFromBossRequested += () => _ = _coordinator.ExitBossHiddenSafeAsync();
@@ -99,6 +117,7 @@ public partial class App : System.Windows.Application
         _coordinator.ViewModeChanged += _ => SyncTrayVisualState();
         _coordinator.ClickThroughChanged += _ => SyncTrayVisualState();
         _coordinator.MuteChanged += _ => SyncTrayVisualState();
+        _coordinator.TargetVolumeChanged += _ => SyncTrayVisualState();
 
         _overlayHost.Chrome.PickerRequested += ShowPickerWindow;
         _overlayHost.CloseRequested += () => _coordinator.DetachAndRestore();
@@ -118,7 +137,29 @@ public partial class App : System.Windows.Application
             runState: _coordinator.SessionState.RunState,
             clickThrough: _coordinator.SessionState.ClickThroughEnabled,
             muted: _coordinator.IsTargetMuted,
-            viewMode: _coordinator.CurrentViewMode);
+            viewMode: _coordinator.CurrentViewMode,
+            targetVolume: _coordinator.CurrentTargetVolume);
+    }
+
+    private void RefreshTrayQuickReconnect()
+    {
+        if (_tray is null || _coordinator is null || _overlayHost is null) return;
+        string? lastExe = _coordinator.CurrentSettings.SanitizedLastAttachedExeName;
+        if (_coordinator.SessionState.RunState != GhostGal.Core.Overlay.OverlayRunState.Detached || string.IsNullOrWhiteSpace(lastExe))
+        {
+            _tray.UpdateQuickReconnectState(null, available: false, blockedByJournal: false);
+            return;
+        }
+
+        if (_coordinator.HasUnresolvedJournal())
+        {
+            _tray.UpdateQuickReconnectState(lastExe, available: false, blockedByJournal: true);
+            return;
+        }
+
+        var candidates = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd);
+        var match = _coordinator.FindReconnectableLastCandidate(candidates);
+        _tray.UpdateQuickReconnectState(lastExe, available: match is not null, blockedByJournal: false);
     }
 
     private void ShowPickerWindow()

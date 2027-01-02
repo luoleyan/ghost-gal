@@ -62,6 +62,7 @@ public enum GameEnginePreset
     KirikiriArtemis = 1,
     RenPy = 2,
     Unity = 3,
+    CatSystem2 = 4,
 }
 
 public static class GameEnginePresets
@@ -97,6 +98,16 @@ public static class GameEnginePresets
                 [GameActionType.BacklogUp] = GameActionBinding.FromKey(0x21 /* VK_PRIOR / PageUp */),
                 [GameActionType.BacklogDown] = GameActionBinding.FromKey(0x22 /* VK_NEXT / PageDown */),
                 [GameActionType.HideGameUi] = GameActionBinding.FromKey(0x48 /* H */),
+                [GameActionType.BossPauseKey] = GameActionBinding.Unbound,
+            },
+            GameEnginePreset.CatSystem2 => new Dictionary<GameActionType, GameActionBinding>
+            {
+                [GameActionType.Next] = GameActionBinding.FromKey(0x0D /* VK_RETURN */),
+                [GameActionType.Auto] = GameActionBinding.FromKey(0x41 /* A */),
+                [GameActionType.Skip] = GameActionBinding.FromKey(0x11 /* VK_CONTROL */),
+                [GameActionType.BacklogUp] = GameActionBinding.FromWheel(120),
+                [GameActionType.BacklogDown] = GameActionBinding.FromWheel(-120),
+                [GameActionType.HideGameUi] = GameActionBinding.FromKey(0x20 /* VK_SPACE */),
                 [GameActionType.BossPauseKey] = GameActionBinding.Unbound,
             },
             _ => new Dictionary<GameActionType, GameActionBinding>
@@ -143,12 +154,19 @@ public sealed record GameProfile(
     Dictionary<string, string>? Glossary = null,
     bool StealthAutoHideButtons = false,
     OcrPreprocessMode OcrPreprocessMode = OcrPreprocessMode.None,
-    byte OcrBinarizeThreshold = 160)
+    byte OcrBinarizeThreshold = 160,
+    float? TargetVolume = null,
+    float DimmingAmount = 0.0f,
+    float PrivacyBlurAmount = 0.0f,
+    bool StripOcrControlSymbols = true,
+    List<string>? OcrNoiseTerms = null)
 {
     public const double DefaultDisguiseFontSize = 12.5;
     public const double DefaultDisguiseLineHeight = 1.35;
     public const byte DefaultOcrBinarizeThreshold = 160;
     public const int MaxGlossaryEntries = 200;
+    public const int MaxOcrNoiseTerms = 50;
+    public const float MaxDimmingAmount = 0.75f;
 
     public static GameProfile CreateDefault(
         string profileKey,
@@ -180,7 +198,12 @@ public sealed record GameProfile(
             Glossary: new Dictionary<string, string>(),
             StealthAutoHideButtons: false,
             OcrPreprocessMode: OcrPreprocessMode.None,
-            OcrBinarizeThreshold: DefaultOcrBinarizeThreshold);
+            OcrBinarizeThreshold: DefaultOcrBinarizeThreshold,
+            TargetVolume: null,
+            DimmingAmount: 0.0f,
+            PrivacyBlurAmount: 0.0f,
+            StripOcrControlSymbols: true,
+            OcrNoiseTerms: new List<string>());
 
     public GameProfile Normalize()
     {
@@ -226,6 +249,26 @@ public sealed record GameProfile(
         }
 
         byte threshold = Math.Clamp(OcrBinarizeThreshold, (byte)40, (byte)235);
+        float? targetVol = TargetVolume.HasValue && float.IsFinite(TargetVolume.Value)
+            ? Math.Clamp(TargetVolume.Value, 0.0f, 1.0f)
+            : null;
+        float dimming = float.IsFinite(DimmingAmount) ? Math.Clamp(DimmingAmount, 0.0f, MaxDimmingAmount) : 0.0f;
+        float blur = float.IsFinite(PrivacyBlurAmount) ? Math.Clamp(PrivacyBlurAmount, 0.0f, 1.0f) : 0.0f;
+
+        var cleanNoiseTerms = new List<string>();
+        if (OcrNoiseTerms is not null)
+        {
+            var seenNoise = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string rawTerm in OcrNoiseTerms)
+            {
+                if (cleanNoiseTerms.Count >= MaxOcrNoiseTerms) break;
+                string? clean = SanitizeSingleLine(rawTerm, maxLength: 48);
+                if (clean is not null && seenNoise.Add(clean))
+                {
+                    cleanNoiseTerms.Add(clean);
+                }
+            }
+        }
 
         string rawExeName = string.IsNullOrWhiteSpace(ExeFileName) ? "unknown.exe" : Path.GetFileName(ExeFileName.Trim());
         string safeExeName = SanitizeSingleLine(rawExeName, maxLength: 128) ?? "unknown.exe";
@@ -247,6 +290,10 @@ public sealed record GameProfile(
             CustomDisguiseStatusText = SanitizeSingleLine(CustomDisguiseStatusText, maxLength: 60),
             Glossary = cleanGlossary,
             OcrBinarizeThreshold = threshold,
+            TargetVolume = targetVol,
+            DimmingAmount = dimming,
+            PrivacyBlurAmount = blur,
+            OcrNoiseTerms = cleanNoiseTerms,
         };
     }
 
@@ -291,12 +338,19 @@ public sealed record AppSettings(
     AppThemeMode ThemeMode,
     HotkeyPresetKind ActiveHotkeyPreset,
     List<HotkeyBinding> CustomHotkeys,
-    TranslationProviderConfig? TranslationConfig = null)
+    TranslationProviderConfig? TranslationConfig = null,
+    string? LastAttachedProfileKey = null,
+    string? LastAttachedExeName = null)
 {
     public const int CurrentSchemaVersion = 1;
 
     public TranslationProviderConfig EffectiveTranslationConfig =>
         (TranslationConfig ?? TranslationProviderConfig.CreateDefault()).Normalize();
+
+    public string? SanitizedLastAttachedExeName =>
+        string.IsNullOrWhiteSpace(LastAttachedExeName)
+            ? null
+            : GameProfile.SanitizeSingleLine(Path.GetFileName(LastAttachedExeName.Trim()), maxLength: 128);
 
     public static AppSettings CreateDefault() =>
         new(
@@ -304,7 +358,9 @@ public sealed record AppSettings(
             ThemeMode: AppThemeMode.System,
             ActiveHotkeyPreset: HotkeyPresetKind.DefaultSafe,
             CustomHotkeys: new List<HotkeyBinding>(),
-            TranslationConfig: TranslationProviderConfig.CreateDefault());
+            TranslationConfig: TranslationProviderConfig.CreateDefault(),
+            LastAttachedProfileKey: null,
+            LastAttachedExeName: null);
 }
 
 public static class ProfileKeyHelper

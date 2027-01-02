@@ -40,6 +40,7 @@ public sealed class RoiDiffSampler : IDisposable
     private long _lastSampleMs = long.MinValue;
     private long _stagingReadbackCount;
     private long _ocrTriggerCount;
+    private int _forceNextSample;
     private bool _active;
     private bool _disposed;
 
@@ -54,6 +55,7 @@ public sealed class RoiDiffSampler : IDisposable
     public bool ShouldSampleAt(long nowMs)
     {
         if (!IsActive) return false;
+        if (Volatile.Read(ref _forceNextSample) != 0) return true;
         long last = Volatile.Read(ref _lastSampleMs);
         return last == long.MinValue || (nowMs - last) >= _sampleIntervalMs;
     }
@@ -84,6 +86,7 @@ public sealed class RoiDiffSampler : IDisposable
             _speakerRoi = speakerRoi;
             _onStableRoiChanged = onStableRoiChanged ?? throw new ArgumentNullException(nameof(onStableRoiChanged));
             _debounce.Reset();
+            Volatile.Write(ref _forceNextSample, 0);
             Volatile.Write(ref _lastSampleMs, long.MinValue);
             Volatile.Write(ref _active, true);
         }
@@ -111,11 +114,26 @@ public sealed class RoiDiffSampler : IDisposable
         }
     }
 
+    /// <summary>
+    /// Forces the very next sampled frame to immediately emit TriggerOcr regardless of L1 diff threshold
+    /// or 8Hz interval cadence (used by manual ForceOcrRescan on static or subtle dialogue frames).
+    /// </summary>
+    public void RequestForceSample()
+    {
+        lock (_lock)
+        {
+            if (!_active || _disposed) return;
+            Volatile.Write(ref _forceNextSample, 1);
+            Volatile.Write(ref _lastSampleMs, long.MinValue);
+        }
+    }
+
     public void Disable()
     {
         lock (_lock)
         {
             Volatile.Write(ref _active, false);
+            Volatile.Write(ref _forceNextSample, 0);
             _onStableRoiChanged = null;
             _debounce.Reset();
             Volatile.Write(ref _lastSampleMs, long.MinValue);
@@ -135,8 +153,9 @@ public sealed class RoiDiffSampler : IDisposable
             var desc = sourceTexture.Description;
             if (!IsSupported4BppFormat(desc.Format)) return;
 
+            bool forced = Interlocked.Exchange(ref _forceNextSample, 0) != 0;
             long last = Volatile.Read(ref _lastSampleMs);
-            if (last != long.MinValue && (nowMs - last) < _sampleIntervalMs)
+            if (!forced && last != long.MinValue && (nowMs - last) < _sampleIntervalMs)
             {
                 return;
             }
@@ -165,7 +184,7 @@ public sealed class RoiDiffSampler : IDisposable
             {
                 DownsampleToGrayPatch(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height, isRgba, _grayPatch);
                 var action = _debounce.Step(_grayPatch, nowMs);
-                if (action == RoiDiffAction.TriggerOcr)
+                if (forced || action == RoiDiffAction.TriggerOcr)
                 {
                     dlgOut = CopyMappedToBgraBitmap(mapped.DataPointer, (int)mapped.RowPitch, dlgBox.Width, dlgBox.Height, isRgba);
                     callback = _onStableRoiChanged;

@@ -122,7 +122,7 @@
 
       <!-- Tab 1: View & Stealth -->
       <TabItem Header="视图与隐蔽" Style="{StaticResource GhostTabItemStyle}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Padding="0,0,8,4">
           <StackPanel>
             <!-- View Mode & ROI Card -->
             <Border Style="{StaticResource GhostGlassCardStyle}"
@@ -168,12 +168,12 @@
               </StackPanel>
             </Border>
 
-            <!-- Opacity & GPU Desaturation Card -->
+            <!-- Opacity & Zero-Readback GPU Stealth Filters Card -->
             <Border Style="{StaticResource GhostGlassCardStyle}"
                     Padding="16,14"
                     Margin="0,0,0,12">
               <StackPanel>
-                <TextBlock Text="透明度与低饱和度滤镜"
+                <TextBlock Text="透明度与零回读 GPU 隐蔽滤镜"
                            FontSize="13.5"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"
@@ -195,10 +195,43 @@
                   <Slider x:Name="SliderDodgedAlpha" Minimum="13" Maximum="200" Value="26" VerticalAlignment="Center" Margin="0,0,12,0" ValueChanged="OnDodgedAlphaChanged" />
                 </DockPanel>
 
-                <DockPanel>
+                <DockPanel Margin="0,0,0,10">
                   <TextBlock x:Name="TxtDesatValue" DockPanel.Dock="Right" Text="0%" Width="42" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" />
                   <TextBlock Text="GPU 低饱和度" Width="110" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                   <Slider x:Name="SliderDesaturation" Minimum="0" Maximum="100" Value="0" VerticalAlignment="Center" Margin="0,0,12,0" ValueChanged="OnDesaturationChanged" />
+                </DockPanel>
+
+                <DockPanel Margin="0,0,0,10">
+                  <TextBlock x:Name="TxtDimmingValue" DockPanel.Dock="Right" Text="0%" Width="42" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" />
+                  <TextBlock Text="GPU 亮度压暗" Width="110" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip="压暗高饱和立绘/CG 融入办公环境（上限 75%，纯着色器零回读）" />
+                  <Slider x:Name="SliderDimming" Minimum="0" Maximum="75" Value="0" VerticalAlignment="Center" Margin="0,0,12,0" ValueChanged="OnDimmingChanged" />
+                </DockPanel>
+
+                <DockPanel>
+                  <TextBlock x:Name="TxtPrivacyBlurValue" DockPanel.Dock="Right" Text="0%" Width="42" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" />
+                  <TextBlock Text="GPU 隐私柔焦" Width="110" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip="9-Tap 像素着色器轻度隐私模糊，无额外显存与 CPU 回读" />
+                  <Slider x:Name="SliderPrivacyBlur" Minimum="0" Maximum="100" Value="0" VerticalAlignment="Center" Margin="0,0,12,0" ValueChanged="OnPrivacyBlurChanged" />
+                </DockPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- M6: Per-Game Independent WASAPI Volume Card -->
+            <Border Style="{StaticResource GhostGlassCardStyle}"
+                    Padding="16,14"
+                    Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="目标游戏独立音量（WASAPI，解绑或崩溃重启自动还原原音量）"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="0,0,0,10" />
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtTargetVolumeValue" Text="原音量" Width="54" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas" Margin="0,0,8,0" />
+                    <Button x:Name="BtnResetTargetVolume" Content="恢复原音量" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="9,4" Click="OnResetTargetVolumeClick" />
+                  </StackPanel>
+                  <TextBlock Text="游戏独立音量" Width="110" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="SliderTargetVolume" Minimum="0" Maximum="100" Value="100" TickFrequency="5" VerticalAlignment="Center" Margin="0,0,12,0" ValueChanged="OnTargetVolumeChanged" />
                 </DockPanel>
               </StackPanel>
             </Border>
@@ -278,7 +311,7 @@
                        TextWrapping="Wrap" />
           </Border>
 
-          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,4">
             <ItemsControl x:Name="HotkeyRowsList">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -343,7 +376,7 @@
 
       <!-- Tab 3: Game Profile & Action Bindings -->
       <TabItem Header="游戏配置与按键映射" Style="{StaticResource GhostTabItemStyle}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Padding="0,0,8,4">
           <StackPanel>
             <Border Style="{StaticResource GhostGlassCardStyle}"
                     Padding="16,14"
@@ -381,7 +414,8 @@
                   <Button Content="通用 ADV" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnEngineUniversalClick" />
                   <Button Content="Kirikiri / Artemis" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnEngineKirikiriClick" />
                   <Button Content="Ren'Py" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnEngineRenPyClick" />
-                  <Button Content="Unity" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,0,6" Click="OnEngineUnityClick" />
+                  <Button Content="Unity" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,6,6" Click="OnEngineUnityClick" />
+                  <Button Content="CatSystem2" Style="{StaticResource GhostSecondaryButtonStyle}" Padding="10,5" Margin="0,0,0,6" Click="OnEngineCatSystem2Click" />
                 </WrapPanel>
 
                 <TextBlock x:Name="TxtActionRecordHint"
@@ -577,7 +611,7 @@
 
       <!-- Tab 4: OCR, Translation & Office Disguise -->
       <TabItem Header="OCR 与翻译" Style="{StaticResource GhostTabItemStyle}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Padding="0,0,8,4">
           <StackPanel>
             <!-- Card 1: Disguise Skin & Peek Behavior -->
             <Border Style="{StaticResource GhostGlassCardStyle}"
@@ -589,18 +623,11 @@
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            Margin="0,0,0,10" />
-                <Grid Margin="0,0,0,10">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="8" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="8" />
-                    <ColumnDefinition Width="*" />
-                  </Grid.ColumnDefinitions>
+                <UniformGrid Columns="2" Margin="0,0,0,10">
                   <RadioButton x:Name="RadSkinTerminal"
-                               Grid.Column="0"
                                GroupName="DisguiseSkinGroup"
                                Style="{StaticResource GhostStrategyCardStyle}"
+                               Margin="0,0,6,6"
                                Checked="OnDisguiseSkinChanged">
                     <StackPanel>
                       <TextBlock Text="终端日志 (Terminal)" FontWeight="SemiBold" FontSize="12.5" />
@@ -608,9 +635,9 @@
                     </StackPanel>
                   </RadioButton>
                   <RadioButton x:Name="RadSkinIde"
-                               Grid.Column="2"
                                GroupName="DisguiseSkinGroup"
                                Style="{StaticResource GhostStrategyCardStyle}"
+                               Margin="6,0,0,6"
                                Checked="OnDisguiseSkinChanged">
                     <StackPanel>
                       <TextBlock Text="代码注释 (IDE)" FontWeight="SemiBold" FontSize="12.5" />
@@ -618,16 +645,26 @@
                     </StackPanel>
                   </RadioButton>
                   <RadioButton x:Name="RadSkinMinimal"
-                               Grid.Column="4"
                                GroupName="DisguiseSkinGroup"
                                Style="{StaticResource GhostStrategyCardStyle}"
+                               Margin="0,0,6,0"
                                Checked="OnDisguiseSkinChanged">
                     <StackPanel>
                       <TextBlock Text="极简阅读 (Minimal)" FontWeight="SemiBold" FontSize="12.5" />
-                      <TextBlock Text="清爽双语条与角色胶囊" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                      <TextBlock Text="清爽双语条与角色语义色" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
                     </StackPanel>
                   </RadioButton>
-                </Grid>
+                  <RadioButton x:Name="RadSkinSpreadsheet"
+                               GroupName="DisguiseSkinGroup"
+                               Style="{StaticResource GhostStrategyCardStyle}"
+                               Margin="6,0,0,0"
+                               Checked="OnDisguiseSkinChanged">
+                    <StackPanel>
+                      <TextBlock Text="监控数据表 (Spreadsheet)" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="仿 BI/报表时间戳与状态列" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                    </StackPanel>
+                  </RadioButton>
+                </UniformGrid>
 
                 <CheckBox x:Name="ChkPeekAutoReturn"
                           Content="Peek 闪看原画面点击分支后 150ms 自动切回文本伪装（关闭则保持原画面便于存档/菜单操作）"
@@ -637,7 +674,7 @@
                           Margin="0,0,0,8" />
 
                 <CheckBox x:Name="ChkStealthAutoHideButtons"
-                          Content="伪装顶栏按钮悬停自隐（平时隐藏「历史 / 闪看 / 下一句 / 设置」，鼠标移入才显示）"
+                          Content="伪装顶栏按钮悬停自隐（平时隐藏「重扫 / 切肤 / 历史 / 闪看 / 下一句 / 设置」，鼠标移入才显示）"
                           Style="{StaticResource GhostToggleSwitchStyle}"
                           Checked="OnStealthAutoHideButtonsChanged"
                           Unchecked="OnStealthAutoHideButtonsChanged"
@@ -774,6 +811,34 @@
                     <Slider x:Name="SliderOcrThreshold" Minimum="40" Maximum="235" Value="160" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnOcrThresholdChanged" />
                   </DockPanel>
                 </WrapPanel>
+
+                <!-- M6: OCR Noise Symbol & Custom Term Filter -->
+                <CheckBox x:Name="ChkStripOcrSymbols"
+                          Content="自动清理翻页符/图标噪声（▼ ▽ ♪ ■ ★ 等，避免污染译文与缓存）"
+                          Style="{StaticResource GhostToggleSwitchStyle}"
+                          Checked="OnOcrNoiseToggleChanged"
+                          Unchecked="OnOcrNoiseToggleChanged"
+                          Margin="0,2,0,6" />
+                <DockPanel Margin="0,0,0,8">
+                  <Button x:Name="BtnSaveOcrNoise"
+                          DockPanel.Dock="Right"
+                          Content="应用噪声过滤"
+                          Style="{StaticResource GhostSecondaryButtonStyle}"
+                          Padding="10,4"
+                          Margin="8,0,0,0"
+                          Click="OnSaveOcrNoiseClick" />
+                  <TextBlock DockPanel.Dock="Left" Text="自定义剔除词" Width="88" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <TextBox x:Name="TxtOcrNoiseTerms"
+                           Background="{DynamicResource SurfaceSubtleBrush}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           CaretBrush="{DynamicResource AccentBrush}"
+                           BorderBrush="{DynamicResource BorderSubtleBrush}"
+                           Padding="8,4"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           ToolTip="英文逗号分隔最多 50 个要剔除的 ROI 边缘杂词（如 SAVE, LOAD, AUTO, SKIP），纯字面匹配无正则崩溃风险"
+                           TextChanged="OnOcrNoiseTextEdited" />
+                </DockPanel>
 
                 <TextBlock x:Name="TxtWinRtLangs"
                            Text="系统已安装 WinRT OCR 语言包：检测中..."
@@ -961,9 +1026,20 @@
                           Content="清除当前后端密钥"
                           Style="{StaticResource GhostSecondaryButtonStyle}"
                           Padding="11,6"
-                          Margin="0,0,0,4"
+                          Margin="0,0,8,4"
                           Click="OnClearApiKeyClick" />
+                  <Button x:Name="BtnClearTranslationCache"
+                          Content="清空当前游戏缓存"
+                          Style="{StaticResource GhostSecondaryButtonStyle}"
+                          Padding="11,6"
+                          Margin="0,0,0,4"
+                          Click="OnClearTranslationCacheClick" />
                 </WrapPanel>
+                <TextBlock x:Name="TxtCacheStats"
+                           Text="当前游戏持久化译文缓存：0 条 · 本次命中 0 次（重启/读档 0ms 秒出，零密钥存储）"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           Margin="0,6,0,0" />
                 <Border x:Name="TestResultBanner"
                         Visibility="Collapsed"
                         Background="{DynamicResource SurfaceSubtleBrush}"

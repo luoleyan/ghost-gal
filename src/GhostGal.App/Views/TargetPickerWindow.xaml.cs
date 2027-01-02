@@ -7,6 +7,7 @@ using System.Windows.Media.Animation;
 using GhostGal.App.Hosting;
 using GhostGal.App.Services;
 using GhostGal.App.Theming;
+using GhostGal.Core.Profiles;
 using GhostGal.Core.Recovery;
 using GhostGal.Core.Theming;
 using GhostGal.Platform.Win32;
@@ -24,14 +25,21 @@ public sealed record CandidateDisplayRow(
     string AccessStatusLabel,
     MediaBrush AccessBadgeBackground,
     MediaBrush AccessBadgeBorder,
-    MediaBrush AccessBadgeForeground);
+    MediaBrush AccessBadgeForeground,
+    string SavedProfileBadge = "",
+    Visibility SavedProfileBadgeVisibility = Visibility.Collapsed,
+    string EngineBadge = "",
+    Visibility EngineBadgeVisibility = Visibility.Collapsed);
 
 public partial class TargetPickerWindow : Window
 {
     private readonly AppLifecycleCoordinator _coordinator;
     private readonly NativeOverlayWindowHost _overlayHost;
     private IReadOnlyList<CandidateWindowInfo> _allCandidates = [];
+    private CandidateWindowInfo? _quickReconnectCandidate;
     private bool _micaEnabled;
+
+    public bool IsQuickReconnectVisible => QuickReconnectBanner.Visibility == Visibility.Visible;
 
     public TargetPickerWindow(AppLifecycleCoordinator coordinator, NativeOverlayWindowHost overlayHost)
     {
@@ -171,12 +179,63 @@ public partial class TargetPickerWindow : Window
 
     private void RefreshCandidateList()
     {
-        _allCandidates = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd)
-            .OrderBy(c => c.IsElevatedOrInaccessible)
-            .ThenBy(c => c.ProcessName, StringComparer.OrdinalIgnoreCase)
+        var raw = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd)
+            .OrderBy(c => c.ProcessName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        _quickReconnectCandidate = _coordinator.FindReconnectableLastCandidate(raw);
+        bool showQuick = _quickReconnectCandidate is not null && !_coordinator.HasUnresolvedJournal();
+        QuickReconnectBanner.Visibility = showQuick ? Visibility.Visible : Visibility.Collapsed;
+        if (showQuick && _quickReconnectCandidate is { } qr)
+        {
+            TxtQuickReconnectTitle.Text = $"上次游玩的游戏正在运行：{qr.ProcessName}";
+        }
+
+        _allCandidates = CandidateSortOrder.OrderCandidates(
+            raw,
+            hasSavedProfile: c => _coordinator.FindProfileForCandidate(c) is not null,
+            isLastAttached: c => _quickReconnectCandidate is not null && c.Hwnd == _quickReconnectCandidate.Hwnd,
+            isElevated: c => c.IsElevatedOrInaccessible);
+
         ApplySearchFilter();
+    }
+
+    public static CandidateDisplayRow BuildCandidateRowForDisplay(
+        CandidateWindowInfo c,
+        bool hasSavedProfile,
+        bool isLastAttached,
+        ResourceDictionary resources)
+    {
+        var successBg = (MediaBrush)resources["SuccessBgBrush"];
+        var successFg = (MediaBrush)resources["SuccessFgBrush"];
+        var warnBg = (MediaBrush)resources["WarningBgBrush"];
+        var warnBorder = (MediaBrush)resources["WarningBorderBrush"];
+        var warnFg = (MediaBrush)resources["WarningFgBrush"];
+        var borderSubtle = (MediaBrush)resources["BorderSubtleBrush"];
+
+        int scalePct = (int)Math.Round((c.WindowDpi / 96.0) * 100.0);
+        string mono = string.IsNullOrWhiteSpace(c.ProcessName)
+            ? "G"
+            : char.ToUpperInvariant(c.ProcessName.Trim()[0]).ToString();
+
+        var engineHint = EngineHeuristicDetector.Detect(c.ClassName, c.ProcessName);
+        string savedBadge = isLastAttached ? "上次 · 已配置" : (hasSavedProfile ? "已配置" : string.Empty);
+
+        return new CandidateDisplayRow(
+            Raw: c,
+            Monogram: mono,
+            ProcessName: c.ProcessName,
+            ProcessMetaLabel: $"{c.ProcessName}  ·  PID {c.Pid}",
+            Title: c.Title,
+            DpiLabel: $"{c.WindowDpi} DPI ({scalePct}%)",
+            AccessStatusLabel: c.IsElevatedOrInaccessible ? "⚠ UIPI 受限" : "● 可附着",
+            AccessBadgeBackground: c.IsElevatedOrInaccessible ? warnBg : successBg,
+            AccessBadgeBorder: c.IsElevatedOrInaccessible ? warnBorder : borderSubtle,
+            AccessBadgeForeground: c.IsElevatedOrInaccessible ? warnFg : successFg,
+            SavedProfileBadge: savedBadge,
+            SavedProfileBadgeVisibility: string.IsNullOrEmpty(savedBadge) ? Visibility.Collapsed : Visibility.Visible,
+            EngineBadge: engineHint.IsConfident ? engineHint.EngineDisplayName : string.Empty,
+            EngineBadgeVisibility: engineHint.IsConfident ? Visibility.Visible : Visibility.Collapsed);
     }
 
     private void ApplySearchFilter()
@@ -185,34 +244,13 @@ public partial class TargetPickerWindow : Window
         TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
         BtnClearSearch.Visibility = string.IsNullOrEmpty(query) ? Visibility.Collapsed : Visibility.Visible;
 
-        var successBg = (MediaBrush)Resources["SuccessBgBrush"];
-        var successFg = (MediaBrush)Resources["SuccessFgBrush"];
-        var warnBg = (MediaBrush)Resources["WarningBgBrush"];
-        var warnBorder = (MediaBrush)Resources["WarningBorderBrush"];
-        var warnFg = (MediaBrush)Resources["WarningFgBrush"];
-        var borderSubtle = (MediaBrush)Resources["BorderSubtleBrush"];
-
         var filtered = _allCandidates
             .Where(c => CandidateSearchFilter.Matches(c.ProcessName, c.Title, query))
-            .Select(c =>
-            {
-                int scalePct = (int)Math.Round((c.WindowDpi / 96.0) * 100.0);
-                string mono = string.IsNullOrWhiteSpace(c.ProcessName)
-                    ? "G"
-                    : char.ToUpperInvariant(c.ProcessName.Trim()[0]).ToString();
-
-                return new CandidateDisplayRow(
-                    Raw: c,
-                    Monogram: mono,
-                    ProcessName: c.ProcessName,
-                    ProcessMetaLabel: $"{c.ProcessName}  ·  PID {c.Pid}",
-                    Title: c.Title,
-                    DpiLabel: $"{c.WindowDpi} DPI ({scalePct}%)",
-                    AccessStatusLabel: c.IsElevatedOrInaccessible ? "⚠ UIPI 受限" : "● 可附着",
-                    AccessBadgeBackground: c.IsElevatedOrInaccessible ? warnBg : successBg,
-                    AccessBadgeBorder: c.IsElevatedOrInaccessible ? warnBorder : borderSubtle,
-                    AccessBadgeForeground: c.IsElevatedOrInaccessible ? warnFg : successFg);
-            })
+            .Select(c => BuildCandidateRowForDisplay(
+                c,
+                hasSavedProfile: _coordinator.FindProfileForCandidate(c) is not null,
+                isLastAttached: _quickReconnectCandidate is not null && c.Hwnd == _quickReconnectCandidate.Hwnd,
+                Resources))
             .ToList();
 
         long? previousHwnd = (ListCandidates.SelectedItem as CandidateDisplayRow)?.Raw.Hwnd;
@@ -351,10 +389,23 @@ public partial class TargetPickerWindow : Window
         TxtJournalStatus.Text = report.Summary;
         TxtFooterStatus.Text = report.Summary;
         UpdateJournalBanner();
+        RefreshCandidateList();
         UpdateAttachButtonState();
     }
 
     private void OnAttachClick(object sender, RoutedEventArgs e) => ExecuteAttach();
+
+    private void OnQuickReconnectClick(object sender, RoutedEventArgs e)
+    {
+        var result = _coordinator.QuickReconnectLastGame(_overlayHost);
+        if (!result.Succeeded)
+        {
+            TxtFooterStatus.Text = result.ErrorMessage ?? "一键重连失败。";
+            RefreshAll();
+            return;
+        }
+        Hide();
+    }
 
     private void ExecuteAttach()
     {

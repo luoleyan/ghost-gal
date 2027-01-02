@@ -66,6 +66,7 @@ public sealed class WgcCaptureSession : IDisposable
     private SizeInt32 _lastSize;
     private long _targetHwnd;
     private long _generation;
+    private long _poolGeneration;
     private int _callbacksExecutedAfterPause;
     private int _callbacksDroppedWhilePaused;
     private int _pauseCompleted;
@@ -119,6 +120,7 @@ public sealed class WgcCaptureSession : IDisposable
             Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
+            _poolGeneration++;
 
             _winrtDevice ??= CreateWinRtDevice(d3dDevice);
             _item = CreateItemForWindow(targetHwnd);
@@ -149,6 +151,7 @@ public sealed class WgcCaptureSession : IDisposable
             if (_disposed || _paused) return true;
             _paused = true;
             _generation++;
+            _poolGeneration++;
             _callbackBarrier.MarkPaused();
             Volatile.Write(ref _callbacksExecutedAfterPause, 0);
             Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
@@ -159,6 +162,75 @@ public sealed class WgcCaptureSession : IDisposable
         LastPauseTimedOut = !drained;
         Volatile.Write(ref _pauseCompleted, 1);
         return drained;
+    }
+
+    /// <summary>
+    /// Prompts Windows Graphics Capture to emit an immediate fresh frame even when the target window
+    /// is 100% static with zero DWM dirty rects (e.g., idle ADV dialogue scene on TextDisguise entry
+    /// or manual ForceOcrRescan). Recreates only the lightweight GraphicsCaptureSession on the existing
+    /// item and frame pool so Win11 DWM always delivers an immediate initial snapshot frame.
+    /// Strictly no-op when paused, not started, or disposed.
+    /// </summary>
+    public bool RequestFreshFrame()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _paused || _framePool is null || _item is null || _winrtDevice is null)
+            {
+                return false;
+            }
+
+            try
+            {
+                // Refresh latest item dimensions in case the static window was resized before refresh.
+                var itemSize = _item.Size;
+                if (itemSize.Width > 0 && itemSize.Height > 0)
+                {
+                    _lastSize = itemSize;
+                }
+                if (_lastSize.Width <= 0 || _lastSize.Height <= 0)
+                {
+                    return false;
+                }
+
+                // Bump _poolGeneration so any in-flight callback from the previous pool cannot Recreate() the new pool.
+                _poolGeneration++;
+
+                // WinRT WGC permits only one GraphicsCaptureSession per FramePool; recreate both
+                // while keeping _item, _winrtDevice, and _callbackBarrier intact so Win11 DWM
+                // immediately emits a live snapshot frame even on 100% static windows.
+                try { _session?.Dispose(); } catch { }
+                _session = null;
+                try { _framePool.FrameArrived -= OnFrameArrived; } catch { }
+                try { _framePool.Dispose(); } catch { }
+                _framePool = null;
+
+                _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+                    _winrtDevice,
+                    DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                    numberOfBuffers: 2,
+                    _lastSize);
+                _framePool.FrameArrived += OnFrameArrived;
+
+                _session = _framePool.CreateCaptureSession(_item);
+                TryDisableCursor(_session);
+                LastBorderlessStatus = ApplyBorderlessPropertyLocked(_session, LastBorderlessStatus?.AccessStatus ?? "Cached");
+                _session.StartCapture();
+                return true;
+            }
+            catch
+            {
+                try { _session?.Dispose(); } catch { }
+                _session = null;
+                if (_framePool is not null)
+                {
+                    try { _framePool.FrameArrived -= OnFrameArrived; } catch { }
+                    try { _framePool.Dispose(); } catch { }
+                    _framePool = null;
+                }
+                return false;
+            }
+        }
     }
 
     public async Task<(long? FirstFrameMs, bool TimedOut, WgcBorderlessStatus? Status)> ResumeAsync(TimeSpan timeout)
@@ -186,6 +258,7 @@ public sealed class WgcCaptureSession : IDisposable
             Volatile.Write(ref _callbacksDroppedWhilePaused, 0);
             Volatile.Write(ref _targetClosedRaised, 0);
             _generation++;
+            _poolGeneration++;
             resumeStartMs = _clock.ElapsedMilliseconds;
             _firstFrameTcs = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
             firstFrameTask = _firstFrameTcs.Task;
@@ -267,6 +340,7 @@ public sealed class WgcCaptureSession : IDisposable
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
         long capturedGen;
+        long capturedPoolGen;
         Action<ID3D11Texture2D, long, SizeInt32>? callback;
         TaskCompletionSource<long>? firstTcs;
         Direct3D11CaptureFrame? frame = null;
@@ -283,6 +357,7 @@ public sealed class WgcCaptureSession : IDisposable
             }
 
             capturedGen = _generation;
+            capturedPoolGen = _poolGeneration;
             callback = _onFrameArrived;
             firstTcs = _firstFrameTcs;
             if (!_callbackBarrier.TryEnter())
@@ -306,7 +381,8 @@ public sealed class WgcCaptureSession : IDisposable
             bool needsRecreate = false;
             lock (_stateLock)
             {
-                if (!_disposed && !_paused && capturedGen == _generation &&
+                if (!_disposed && !_paused && capturedGen == _generation && capturedPoolGen == _poolGeneration &&
+                    ReferenceEquals(sender, _framePool) &&
                     (contentSize.Width != _lastSize.Width || contentSize.Height != _lastSize.Height) &&
                     contentSize.Width > 0 && contentSize.Height > 0)
                 {
@@ -327,7 +403,8 @@ public sealed class WgcCaptureSession : IDisposable
             {
                 lock (_stateLock)
                 {
-                    if (!_disposed && !_paused && capturedGen == _generation && _framePool is not null && _winrtDevice is not null)
+                    if (!_disposed && !_paused && capturedGen == _generation && capturedPoolGen == _poolGeneration &&
+                        ReferenceEquals(sender, _framePool) && _framePool is not null && _winrtDevice is not null)
                     {
                         _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, contentSize);
                     }
@@ -510,6 +587,7 @@ public sealed class WgcCaptureSession : IDisposable
             _disposed = true;
             _paused = true;
             _generation++;
+            _poolGeneration++;
             _callbackBarrier.MarkDisposed();
             DisposeCaptureObjectsLocked();
             _winrtDevice?.Dispose();

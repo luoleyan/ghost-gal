@@ -31,6 +31,10 @@ public sealed class TranslationCoordinator : IDisposable
     private bool _disposed;
 
     public event Action<TranslationOutcome>? Completed;
+    public event Action? CacheMutated;
+
+    public int CacheEntryCount => _cache.Count;
+    public long CacheHitCount => _cache.HitCount;
 
     public TranslationCoordinator(
         ITranslationBackend backend,
@@ -58,7 +62,19 @@ public sealed class TranslationCoordinator : IDisposable
     public void UpdateFallbackBackend(ITranslationBackend? fallbackBackend, TranslationProviderId? providerId = null) =>
         Volatile.Write(ref _fallback, fallbackBackend is null ? null : new TaggedBackend(providerId, fallbackBackend));
 
-    public void ClearCache() => _cache.Clear();
+    public void ClearCache()
+    {
+        _cache.Clear();
+        CacheMutated?.Invoke();
+    }
+
+    public IReadOnlyList<KeyValuePair<string, string>> ExportCacheSnapshot() => _cache.ExportSnapshot();
+
+    public void LoadCacheSnapshot(IEnumerable<KeyValuePair<string, string>> entries)
+    {
+        _cache.Clear();
+        _cache.ImportSnapshot(entries);
+    }
 
     public void Enqueue(TranslationRequest request, bool bypassCache = false)
     {
@@ -144,12 +160,13 @@ public sealed class TranslationCoordinator : IDisposable
 
             string translated = await primary.Backend.TranslateAsync(request, manualCts.Token).ConfigureAwait(false);
             sw.Stop();
-            if (!string.IsNullOrWhiteSpace(translated))
-            {
-                _cache.Put(cacheKey, translated);
-            }
             if (Volatile.Read(ref _manualGeneration) == manualGen && !manualCts.IsCancellationRequested)
             {
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    _cache.Put(cacheKey, translated);
+                    CacheMutated?.Invoke();
+                }
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, translated, Succeeded: true, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: null));
             }
@@ -284,13 +301,13 @@ public sealed class TranslationCoordinator : IDisposable
             string translated = await primary.Backend.TranslateAsync(request, linkedCts.Token).ConfigureAwait(false);
             sw.Stop();
 
-            if (!string.IsNullOrWhiteSpace(translated))
-            {
-                _cache.Put(cacheKey, translated);
-            }
-
             if (Volatile.Read(ref _generation) == item.Generation && !linkedCts.IsCancellationRequested)
             {
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    _cache.Put(cacheKey, translated);
+                    CacheMutated?.Invoke();
+                }
                 Completed?.Invoke(new TranslationOutcome(
                     request.SequenceId, request.SourceText, translated, Succeeded: true, FromCache: false, ElapsedMs: sw.ElapsedMilliseconds, ErrorMessage: null));
             }

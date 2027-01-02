@@ -58,7 +58,10 @@ public partial class ControlCenterWindow : Window
     private bool _hasUnsavedDuplicateDraft;
     private bool _hasUnsavedTranslationDraft;
     private bool _hasUnsavedDisguiseTitleDraft;
+    private bool _hasUnsavedOcrNoiseDraft;
     private bool _pendingSliderSave;
+    private float? _pendingVolumeCommit;
+    private string? _lastBoundProfileKey;
     private bool _suppressControlEvents;
     private bool _micaEnabled;
 
@@ -84,6 +87,8 @@ public partial class ControlCenterWindow : Window
         _coordinator.ViewModeChanged += OnCoordinatorViewModeChanged;
         _coordinator.HotkeysChanged += OnCoordinatorHotkeysChanged;
         _coordinator.WarningChanged += OnCoordinatorWarningChanged;
+        _coordinator.TargetVolumeChanged += OnCoordinatorTargetVolumeChanged;
+        _coordinator.CacheStatsChanged += OnCoordinatorCacheStatsChanged;
         Closed += OnWindowClosed;
 
         ApplyThemeVisuals();
@@ -121,6 +126,8 @@ public partial class ControlCenterWindow : Window
         _coordinator.ViewModeChanged -= OnCoordinatorViewModeChanged;
         _coordinator.HotkeysChanged -= OnCoordinatorHotkeysChanged;
         _coordinator.WarningChanged -= OnCoordinatorWarningChanged;
+        _coordinator.TargetVolumeChanged -= OnCoordinatorTargetVolumeChanged;
+        _coordinator.CacheStatsChanged -= OnCoordinatorCacheStatsChanged;
     }
 
     private void OnThemeChanged(ResolvedTheme _)
@@ -147,6 +154,24 @@ public partial class ControlCenterWindow : Window
     private void OnCoordinatorViewModeChanged(OverlayViewMode _) => DispatchRefresh();
     private void OnCoordinatorHotkeysChanged(IReadOnlyList<HotkeyRegistrationResult> _) => DispatchRefresh();
     private void OnCoordinatorWarningChanged(string? _) => DispatchRefresh();
+    private void OnCoordinatorTargetVolumeChanged(float? _) => DispatchRefresh();
+    private void OnCoordinatorCacheStatsChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(RefreshCacheStatsOnly);
+            return;
+        }
+        RefreshCacheStatsOnly();
+    }
+
+    private void RefreshCacheStatsOnly()
+    {
+        if (TxtCacheStats is null || BtnClearTranslationCache is null) return;
+        bool attached = _coordinator.ActiveProfile is not null && _coordinator.AttachedTarget is not null;
+        TxtCacheStats.Text = $"当前游戏持久化译文缓存：{_coordinator.CacheEntryCount} 条 · 本次命中 {_coordinator.CacheHitCount} 次（重启/读档 0ms 秒出，零密钥存储）";
+        BtnClearTranslationCache.IsEnabled = attached && _coordinator.CacheEntryCount > 0;
+    }
 
     private void DispatchRefresh()
     {
@@ -182,6 +207,18 @@ public partial class ControlCenterWindow : Window
         {
             var profile = _coordinator.ActiveProfile;
             bool attached = profile is not null && _coordinator.AttachedTarget is not null;
+            string? currentKey = profile?.ProfileKey;
+            if (!string.Equals(currentKey, _lastBoundProfileKey, StringComparison.OrdinalIgnoreCase))
+            {
+                // Switching games or detaching must immediately drop any uncommitted slider/volume/noise drafts
+                // from the previous game so they can never bleed into the newly attached game.
+                _lastBoundProfileKey = currentKey;
+                _pendingVolumeCommit = null;
+                _pendingSliderSave = false;
+                _hasUnsavedOcrNoiseDraft = false;
+                _hasUnsavedDisguiseTitleDraft = false;
+                _sliderSaveDebounce.Stop();
+            }
 
             TxtHeaderSubtitle.Text = attached
                 ? $"当前附着：{_coordinator.AttachedTarget!.ProcessName} · 视图：{_coordinator.CurrentViewMode} · 收纳：{profile!.StowStrategy}"
@@ -210,6 +247,10 @@ public partial class ControlCenterWindow : Window
             SliderNormalAlpha.IsEnabled = attached;
             SliderDodgedAlpha.IsEnabled = attached;
             SliderDesaturation.IsEnabled = attached;
+            SliderDimming.IsEnabled = attached;
+            SliderPrivacyBlur.IsEnabled = attached;
+            SliderTargetVolume.IsEnabled = attached;
+            BtnResetTargetVolume.IsEnabled = attached && profile?.TargetVolume is not null;
             ChkExcludeCapture.IsEnabled = attached;
 
             var activeHotkeys = _coordinator.GetActiveHotkeyBindings();
@@ -231,8 +272,27 @@ public partial class ControlCenterWindow : Window
                     TxtDodgedAlphaValue.Text = $"{Math.Round(profile.DodgedAlpha * 100.0 / 255.0):F0}%";
                     SliderDesaturation.Value = Math.Round(profile.DesaturationAmount * 100.0);
                     TxtDesatValue.Text = $"{Math.Round(profile.DesaturationAmount * 100.0):F0}%";
+                    SliderDimming.Value = Math.Round(profile.DimmingAmount * 100.0);
+                    TxtDimmingValue.Text = $"{Math.Round(profile.DimmingAmount * 100.0):F0}%";
+                    SliderPrivacyBlur.Value = Math.Round(profile.PrivacyBlurAmount * 100.0);
+                    TxtPrivacyBlurValue.Text = $"{Math.Round(profile.PrivacyBlurAmount * 100.0):F0}%";
+                    if (profile.TargetVolume is { } tv)
+                    {
+                        SliderTargetVolume.Value = Math.Round(tv * 100.0);
+                        TxtTargetVolumeValue.Text = $"{Math.Round(tv * 100.0):F0}%";
+                    }
+                    else
+                    {
+                        float liveVol = _coordinator.GetTargetLiveVolume() ?? 1.0f;
+                        SliderTargetVolume.Value = Math.Round(liveVol * 100.0);
+                        TxtTargetVolumeValue.Text = "原音量";
+                    }
                 }
                 ChkExcludeCapture.IsChecked = profile.ExcludeFromCapture;
+            }
+            else
+            {
+                TxtTargetVolumeValue.Text = "原音量";
             }
 
             // Tab 2: Hotkeys (M2 minor #1: preserve dirty duplicate draft across unrelated RefreshAll events)
@@ -450,9 +510,9 @@ public partial class ControlCenterWindow : Window
         try
         {
             var topLeft = tab.TransformToAncestor(MainTabs).Transform(new System.Windows.Point(0, 0));
-            double targetW = Math.Max(20, tab.ActualWidth - 36);
+            double targetW = Math.Max(20, tab.ActualWidth - 28);
             double targetX = topLeft.X + ((tab.ActualWidth - targetW) / 2.0);
-            double targetY = topLeft.Y + tab.ActualHeight - 4.0;
+            double targetY = topLeft.Y + tab.ActualHeight - 1.5;
             TabIndicatorShift.Y = targetY;
 
             if (!animate || !MotionHelper.AnimationsEnabled || TabIndicatorPill.Opacity < 0.05)
@@ -649,6 +709,61 @@ public partial class ControlCenterWindow : Window
         ScheduleDebouncedSliderSave();
     }
 
+    private void OnDimmingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtDimmingValue is null) return;
+        float amount = (float)Math.Clamp(e.NewValue / 100.0, 0.0, GameProfile.MaxDimmingAmount);
+        TxtDimmingValue.Text = $"{Math.Round(amount * 100.0):F0}%";
+        _coordinator.PreviewVisualSettings(dimming: amount);
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void OnPrivacyBlurChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtPrivacyBlurValue is null) return;
+        float amount = (float)Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        TxtPrivacyBlurValue.Text = $"{Math.Round(amount * 100.0):F0}%";
+        _coordinator.PreviewVisualSettings(privacyBlur: amount);
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void OnTargetVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null || TxtTargetVolumeValue is null) return;
+        float vol = (float)Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        TxtTargetVolumeValue.Text = $"{Math.Round(vol * 100.0):F0}%";
+        _pendingVolumeCommit = vol;
+        ScheduleDebouncedSliderSave();
+    }
+
+    private void OnResetTargetVolumeClick(object sender, RoutedEventArgs e)
+    {
+        if (_coordinator?.ActiveProfile is null) return;
+        _pendingVolumeCommit = null;
+        bool ok = _coordinator.SetTargetVolume(null);
+        if (ok || _coordinator.ActiveProfile.TargetVolume is null)
+        {
+            bool prevSuppress = _suppressControlEvents;
+            _suppressControlEvents = true;
+            try
+            {
+                float liveVol = _coordinator.GetTargetLiveVolume() ?? 1.0f;
+                SliderTargetVolume.Value = Math.Round(liveVol * 100.0);
+                TxtTargetVolumeValue.Text = "原音量";
+                BtnResetTargetVolume.IsEnabled = false;
+            }
+            finally
+            {
+                _suppressControlEvents = prevSuppress;
+            }
+            TxtFooter.Text = "已恢复目标游戏原始音量。";
+        }
+        else
+        {
+            TxtFooter.Text = "目标游戏音频会话无响应，未能恢复原始音量，请稍后重试。";
+        }
+    }
+
     private void ScheduleDebouncedSliderSave()
     {
         _pendingSliderSave = true;
@@ -659,13 +774,23 @@ public partial class ControlCenterWindow : Window
     private void FlushPendingSliderSave()
     {
         _sliderSaveDebounce.Stop();
-        if (!_pendingSliderSave) return;
+        if (!_pendingSliderSave)
+        {
+            _pendingVolumeCommit = null;
+            return;
+        }
         _pendingSliderSave = false;
-        if (_coordinator.ActiveProfile is null) return;
+        if (_coordinator.ActiveProfile is null)
+        {
+            _pendingVolumeCommit = null;
+            return;
+        }
 
         byte normalVal = (byte)Math.Clamp((int)Math.Round(SliderNormalAlpha.Value), 38, 255);
         byte dodgedVal = (byte)Math.Clamp((int)Math.Round(SliderDodgedAlpha.Value), 13, 200);
         float desatVal = (float)Math.Clamp(SliderDesaturation.Value / 100.0, 0.0, 1.0);
+        float dimVal = (float)Math.Clamp(SliderDimming.Value / 100.0, 0.0, GameProfile.MaxDimmingAmount);
+        float blurVal = (float)Math.Clamp(SliderPrivacyBlur.Value / 100.0, 0.0, 1.0);
         double fontVal = Math.Clamp(Math.Round(SliderDisguiseFontSize.Value * 2.0) / 2.0, 10.0, 22.0);
         double lineVal = Math.Clamp(Math.Round(SliderDisguiseLineHeight.Value * 20.0) / 20.0, 1.0, 2.0);
         byte ocrThreshVal = (byte)Math.Clamp((int)Math.Round(SliderOcrThreshold.Value), 40, 235);
@@ -675,10 +800,22 @@ public partial class ControlCenterWindow : Window
             NormalAlpha = normalVal,
             DodgedAlpha = dodgedVal,
             DesaturationAmount = desatVal,
+            DimmingAmount = dimVal,
+            PrivacyBlurAmount = blurVal,
             DisguiseFontSize = fontVal,
             DisguiseLineHeight = lineVal,
             OcrBinarizeThreshold = ocrThreshVal,
         });
+
+        if (_pendingVolumeCommit is { } pendingVol)
+        {
+            _pendingVolumeCommit = null;
+            if (!_coordinator.SetTargetVolume(pendingVol))
+            {
+                TxtFooter.Text = "目标游戏音频会话尚未就绪，音量设置未能生效（已回退显示）。";
+                RefreshAll();
+            }
+        }
     }
 
     private void OnExcludeCaptureChanged(object sender, RoutedEventArgs e)
@@ -738,6 +875,7 @@ public partial class ControlCenterWindow : Window
     private void OnEngineKirikiriClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.KirikiriArtemis);
     private void OnEngineRenPyClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.RenPy);
     private void OnEngineUnityClick(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.Unity);
+    private void OnEngineCatSystem2Click(object sender, RoutedEventArgs e) => ApplyEnginePreset(GameEnginePreset.CatSystem2);
 
     private void ApplyEnginePreset(GameEnginePreset preset)
     {
@@ -1000,6 +1138,8 @@ public partial class ControlCenterWindow : Window
             HotkeyAction.OpacityDown => "降低透明度 (-10%)",
             HotkeyAction.ToggleTextDisguise => "切换文本伪装模式",
             HotkeyAction.PeekVisual => "Peek 闪看原画面",
+            HotkeyAction.CycleDisguiseSkin => "循环切换伪装皮肤",
+            HotkeyAction.ForceOcrRescan => "强制重扫当前句 (OCR)",
             _ => action.ToString(),
         };
 
@@ -1016,9 +1156,11 @@ public partial class ControlCenterWindow : Window
         RadSkinTerminal.IsChecked = skin == DisguiseSkinKind.Terminal;
         RadSkinIde.IsChecked = skin == DisguiseSkinKind.IdeComment;
         RadSkinMinimal.IsChecked = skin == DisguiseSkinKind.MinimalReader;
+        RadSkinSpreadsheet.IsChecked = skin == DisguiseSkinKind.SpreadsheetLog;
         RadSkinTerminal.IsEnabled = attached;
         RadSkinIde.IsEnabled = attached;
         RadSkinMinimal.IsEnabled = attached;
+        RadSkinSpreadsheet.IsEnabled = attached;
 
         ChkPeekAutoReturn.IsChecked = profile?.PeekAutoReturnOnClick ?? true;
         ChkPeekAutoReturn.IsEnabled = attached;
@@ -1076,6 +1218,20 @@ public partial class ControlCenterWindow : Window
             SliderOcrThreshold.Value = profile.OcrBinarizeThreshold;
             TxtOcrThresholdValue.Text = profile.OcrBinarizeThreshold.ToString();
         }
+
+        ChkStripOcrSymbols.IsChecked = profile?.StripOcrControlSymbols ?? true;
+        ChkStripOcrSymbols.IsEnabled = attached;
+        TxtOcrNoiseTerms.IsEnabled = attached;
+        BtnSaveOcrNoise.IsEnabled = attached;
+        if (!_hasUnsavedOcrNoiseDraft)
+        {
+            TxtOcrNoiseTerms.Text = profile?.OcrNoiseTerms is { Count: > 0 } noiseList
+                ? string.Join(", ", noiseList)
+                : string.Empty;
+        }
+
+        TxtCacheStats.Text = $"当前游戏持久化译文缓存：{_coordinator.CacheEntryCount} 条 · 本次命中 {_coordinator.CacheHitCount} 次（重启/读档 0ms 秒出，零密钥存储）";
+        BtnClearTranslationCache.IsEnabled = attached && _coordinator.CacheEntryCount > 0;
 
         var installedWinRt = WinRtOcrEngine.GetInstalledLanguageTags();
         TxtWinRtLangs.Text = installedWinRt.Count > 0
@@ -1156,9 +1312,48 @@ public partial class ControlCenterWindow : Window
         if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
         DisguiseSkinKind skin = RadSkinIde.IsChecked == true ? DisguiseSkinKind.IdeComment
             : RadSkinMinimal.IsChecked == true ? DisguiseSkinKind.MinimalReader
+            : RadSkinSpreadsheet.IsChecked == true ? DisguiseSkinKind.SpreadsheetLog
             : DisguiseSkinKind.Terminal;
         _coordinator.UpdateActiveProfile(p => p with { ActiveSkin = skin });
         TxtFooter.Text = $"已切换伪装皮肤：{skin}。";
+    }
+
+    private void OnOcrNoiseTextEdited(object sender, TextChangedEventArgs e)
+    {
+        if (!_suppressControlEvents) _hasUnsavedOcrNoiseDraft = true;
+    }
+
+    private void OnOcrNoiseToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressControlEvents || _coordinator?.ActiveProfile is null) return;
+        bool strip = ChkStripOcrSymbols.IsChecked == true;
+        _hasUnsavedOcrNoiseDraft = false;
+        _coordinator.UpdateOcrNoiseFilter(strip, ParseNoiseTerms(TxtOcrNoiseTerms.Text));
+    }
+
+    private void OnSaveOcrNoiseClick(object sender, RoutedEventArgs e)
+    {
+        if (_coordinator?.ActiveProfile is null) return;
+        bool strip = ChkStripOcrSymbols.IsChecked == true;
+        var terms = ParseNoiseTerms(TxtOcrNoiseTerms.Text);
+        _hasUnsavedOcrNoiseDraft = false;
+        _coordinator.UpdateOcrNoiseFilter(strip, terms);
+        TxtFooter.Text = $"已更新 OCR 噪声过滤（符号清理={(strip ? "开" : "关")}，自定义剔除词 {terms.Count} 条）。";
+    }
+
+    private static List<string> ParseNoiseTerms(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return [];
+        return raw.Split([',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(GameProfile.MaxOcrNoiseTerms)
+            .ToList();
+    }
+
+    private void OnClearTranslationCacheClick(object sender, RoutedEventArgs e)
+    {
+        _coordinator.ClearActiveGameTranslationCache();
+        TxtFooter.Text = "已清空当前游戏的持久化译文缓存。";
+        RefreshAll();
     }
 
     private void OnPeekAutoReturnChanged(object sender, RoutedEventArgs e)

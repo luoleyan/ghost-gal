@@ -29,6 +29,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
         public Vector4 CropRect;
         public Vector4 QuadRect;
         public Vector4 FilterParams;
+        public Vector4 SourceMetrics;
     }
 
     private readonly object _renderLock = new();
@@ -51,6 +52,8 @@ public sealed class D3D11ProjectionRenderer : IDisposable
     private PixelSize _lastSourceSize = new(1, 1);
     private NormalizedRect? _activeCrop;
     private float _desaturationAmount;
+    private float _dimmingAmount;
+    private float _privacyBlurAmount;
     private long _presentCount;
     private long _presentErrorCount;
     private bool _disposed;
@@ -61,6 +64,8 @@ public sealed class D3D11ProjectionRenderer : IDisposable
     public long PresentErrorCount => Volatile.Read(ref _presentErrorCount);
     public PixelSize LastSourceSize { get { lock (_renderLock) return _lastSourceSize; } }
     public float DesaturationAmount { get { lock (_renderLock) return _desaturationAmount; } }
+    public float DimmingAmount { get { lock (_renderLock) return _dimmingAmount; } }
+    public float PrivacyBlurAmount { get { lock (_renderLock) return _privacyBlurAmount; } }
 
     private D3D11ProjectionRenderer(
         nint stageHwnd,
@@ -163,6 +168,22 @@ public sealed class D3D11ProjectionRenderer : IDisposable
         }
     }
 
+    public void SetDimming(float amount)
+    {
+        lock (_renderLock)
+        {
+            _dimmingAmount = float.IsFinite(amount) ? Math.Clamp(amount, 0.0f, 0.75f) : 0.0f;
+        }
+    }
+
+    public void SetPrivacyBlur(float amount)
+    {
+        lock (_renderLock)
+        {
+            _privacyBlurAmount = float.IsFinite(amount) ? Math.Clamp(amount, 0.0f, 1.0f) : 0.0f;
+        }
+    }
+
     public void ExecuteUnderDeviceLock(Action<ID3D11DeviceContext> action)
     {
         lock (_renderLock)
@@ -202,11 +223,15 @@ public sealed class D3D11ProjectionRenderer : IDisposable
                 var (scaleX, scaleY, offsetX, offsetY) = CoordinateMapper.ComputeAspectFitNormalized(
                     new PixelSize(_width, _height), _lastSourceSize, crop);
 
+                float invW = 1.0f / Math.Max(1, _lastSourceSize.Width);
+                float invH = 1.0f / Math.Max(1, _lastSourceSize.Height);
+                float texelScale = Math.Max(invW, invH);
                 var cb = new CropParamsCBuffer
                 {
                     CropRect = new Vector4((float)crop.X, (float)crop.Y, (float)crop.Width, (float)crop.Height),
                     QuadRect = new Vector4(offsetX, offsetY, scaleX, scaleY),
-                    FilterParams = new Vector4(_desaturationAmount, 0f, 0f, 0f),
+                    FilterParams = new Vector4(_desaturationAmount, _dimmingAmount, _privacyBlurAmount, texelScale),
+                    SourceMetrics = new Vector4(invW, invH, 0.0f, 0.0f),
                 };
                 _context.UpdateSubresource(in cb, _cbuffer);
 

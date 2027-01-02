@@ -84,6 +84,38 @@
                      FontSize="12"
                      TextWrapping="Wrap" />
         </Border>
+
+        <Border x:Name="QuickReconnectBanner"
+                Visibility="Collapsed"
+                Background="{DynamicResource AccentSubtleBrush}"
+                BorderBrush="{DynamicResource AccentBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="14,9"
+                Margin="0,0,0,10">
+          <DockPanel LastChildFill="True">
+            <Button x:Name="BtnQuickReconnect"
+                    DockPanel.Dock="Right"
+                    Content="一键重连"
+                    Style="{StaticResource GhostPrimaryButtonStyle}"
+                    Padding="14,6"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    Click="OnQuickReconnectClick" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="TxtQuickReconnectTitle"
+                         Text="检测到上次游玩的游戏正在运行"
+                         FontWeight="SemiBold"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource TextPrimaryBrush}" />
+              <TextBlock x:Name="TxtQuickReconnectSub"
+                         Text="将按已保存配置档的收纳策略与音量设置快速附着（绝不静默自附着）。"
+                         FontSize="11.5"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
       </StackPanel>
 
       <!-- Row 1: Header Bar -->
@@ -217,8 +249,34 @@
           <ListBox.ItemTemplate>
             <DataTemplate>
               <DockPanel LastChildFill="True">
-                <!-- Right pills: DPI + UIPI Access -->
+                <!-- Right pills: Saved Profile + Engine Hint + DPI + UIPI Access -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                  <Border Visibility="{Binding SavedProfileBadgeVisibility}"
+                          Background="{DynamicResource AccentSubtleBrush}"
+                          BorderBrush="{DynamicResource AccentBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="7,3"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SavedProfileBadge}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}" />
+                  </Border>
+                  <Border Visibility="{Binding EngineBadgeVisibility}"
+                          Background="{DynamicResource SurfaceSubtleBrush}"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="7,3"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding EngineBadge}"
+                               FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
                   <Border Background="{DynamicResource SurfaceSubtleBrush}"
                           CornerRadius="6"
                           Padding="7,3"
@@ -242,9 +300,14 @@
                   </Border>
                 </StackPanel>
 
-                <!-- Left process avatar monogram + title + process metadata -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                  <Border Width="34"
+                <!-- Left process avatar monogram + title + process metadata (Grid ensures clean CharacterEllipsis before right pills) -->
+                <Grid VerticalAlignment="Center">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Border Grid.Column="0"
+                          Width="34"
                           Height="34"
                           CornerRadius="9"
                           Background="{DynamicResource AccentSubtleBrush}"
@@ -259,20 +322,21 @@
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
                   </Border>
-                  <StackPanel VerticalAlignment="Center">
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}"
                                FontSize="13.5"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                TextTrimming="CharacterEllipsis"
-                               MaxWidth="360" />
+                               ToolTip="{Binding Title}" />
                     <TextBlock Text="{Binding ProcessMetaLabel}"
                                FontSize="11.5"
                                FontFamily="Cascadia Mono, Consolas, Segoe UI"
                                Foreground="{DynamicResource TextMutedBrush}"
+                               TextTrimming="CharacterEllipsis"
                                Margin="0,2,0,0" />
                   </StackPanel>
-                </StackPanel>
+                </Grid>
               </DockPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>

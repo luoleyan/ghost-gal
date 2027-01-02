@@ -50,14 +50,14 @@
       Plain Win32 <code>WS_EX_LAYERED</code> host (strictly no <code>CS_OWNDC</code>, no WPF <code>AllowsTransparency</code>) with custom multi-DPI Prism Ghost Frame icons, 4-state system tray icons, Windows Dark/Light &amp; accent-synced Mica backdrop, and strictly event-driven GPU-cached aurora/spotlight motion (0% idle CPU, honors OS reduced-motion setting).
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ WGC + D3D11 Zero-Readback Pipeline &amp; Dual-ROI Crop</h3>
-      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>Dual-ROI Crop Editor</strong> (simultaneous cyan dialogue box + emerald speaker nameplate selection, <code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and 2-ALU GPU desaturation filter. Calibrated <code>v0.5.0</code> framework-dependent single-file footprint: <code>59.12 MB</code> Private Working Set and <code>0.51%</code> steady multi-core CPU.
+      <h3>⚡ WGC + D3D11 Zero-Readback Pipeline, Dual-ROI &amp; GPU Dim/Blur</h3>
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>Dual-ROI Crop Editor</strong> (simultaneous cyan dialogue box + emerald speaker nameplate selection, <code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and zero-readback GPU <strong>desaturation + dimming (0–75%) + aspect-compensated 9-tap Gaussian privacy blur</strong>. Calibrated <code>v0.5.0</code> framework-dependent single-file footprint: <code>59.12 MB</code> PWS / <code>0.51%</code> CPU; current M6 Release build: <code>69.92 MB</code> PWS / <code>1.07%</code> CPU.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🕵️ Glossary/Fallback Translation, Hover Auto-Hide &amp; Keyless Profiles</h3>
-      Isolated <code>TextDisguise</code>-only lock-free 8Hz ROI diff + pure-C# preprocessing (<code>HighContrast</code> / <code>AutoInvert</code> / <code>Binarize</code>), built-in <strong>WinRT OCR</strong> (P95 <code>8 ms</code>) + lazy <strong>ONNX PP-OCR</strong>, per-game <strong>Glossary &amp; Custom Prompt</strong>, one-click <strong>Connection Test</strong> &amp; <strong>Primary→Fallback Failover</strong> (OpenAI-compatible / DeepL / DeepLX / local Ollama), hover-only stealth header auto-hide with right-click retranslate/glossary prefill, 200-entry searchable drawer, keyless JSON profile import/export, and sanitized diagnostic bundle export.
+      <h3>🕵️ 4 Office Skins, Persistent Translation Cache &amp; Static Rescan</h3>
+      Isolated <code>TextDisguise</code>-only lock-free 8Hz ROI diff, pure-C# preprocessing (<code>HighContrast</code> / <code>AutoInvert</code> / <code>Binarize</code>), and <strong>literal OCR noise filtering</strong>; built-in <strong>WinRT OCR</strong> (P95 <code>8 ms</code>), lazy <strong>ONNX PP-OCR</strong>, and <strong>static-scene WGC force rescan</strong> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>); <strong>per-game 2,000-entry persistent LRU cache</strong> (0ms instant replay, zero secrets), Glossary + Primary→Fallback failover, <strong>4 office disguise skins</strong> (including column-aligned <code>SpreadsheetLog</code> + WCAG speaker palette + quick skin cycle), hover auto-hide header, 200-entry searchable drawer, and <code>.txt</code> / <code>.md</code> export.
     </td>
     <td width="50%" valign="top">
       <h3>👀 Peek Visual Flash-and-Click &amp; Full Boss Key Abort</h3>
@@ -66,22 +66,22 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🛡️ Fail-Closed Write-Ahead Crash Recovery</h3>
-      Defaults to <code>ZBottomAndHideTaskbar</code>. Every window, style, taskbar, and audio mutation follows atomic <code>Intent → Applied → Restored</code> journaling with 4-way process identity verification to prevent stale-HWND writes.
+      <h3>🛡️ Per-Game Volume + Fail-Closed Write-Ahead Crash Recovery</h3>
+      Defaults to <code>ZBottomAndHideTaskbar</code> with per-game <strong>WASAPI volume control (0–100%)</strong>. Every window, style, taskbar, mute, and volume mutation follows atomic <code>Intent → Applied → Restored</code> journaling with 4-way process identity verification to prevent stale-HWND writes.
     </td>
     <td width="50%" valign="top">
-      <h3>👻 Boss Key, Click-Through &amp; FPS Dodge Suppression</h3>
-      Boss Key pauses/drains WGC callbacks before hiding and muting the target via WASAPI. Locked mode enables true OS click-through and 30Hz dodge while suppressing false dodges under hidden cursors or FPS <code>ClipCursor (&lt;=8×8)</code>.
+      <h3>🚀 Smart Target Picker, Engine Heuristics &amp; Quick Reconnect</h3>
+      Automatically pins last-attached and profiled games with read-only class/process engine hints (including hardware-verified <code>CatSystem2</code>, <code>KirikiriZ</code>, <code>Unity</code>, and <code>Ren'Py</code>) and one-click Quick Reconnect in both picker and tray (strictly gated by unresolved journal &amp; UIPI).
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎯 Titlebar-Aware Background Input Forwarding</h3>
-      Tier 1 <code>PerMonitorV2</code> <code>PostMessage</code> click, advance, and wheel forwarding mapped through <code>DWMWA_EXTENDED_FRAME_BOUNDS</code> and live WGC frame dimensions so titlebars and borders never shift clicks.
+      <h3>👻 Boss Key, Click-Through &amp; FPS Dodge Suppression</h3>
+      Boss Key pauses/drains WGC callbacks before hiding and muting the target via WASAPI. Locked mode enables true OS click-through and 30Hz dodge while suppressing false dodges under hidden cursors or FPS <code>ClipCursor (&lt;=8×8)</code>.
     </td>
     <td width="50%" valign="top">
-      <h3>🔐 UAC Integrity-Level UIPI Detection</h3>
-      <code>TargetWindowInspector</code> queries <code>OpenProcessToken</code> + <code>TokenIntegrityLevel</code> to accurately badge High-IL elevated games before attach and prevent silent UIPI input drops.
+      <h3>🎯 Titlebar-Aware Input Forwarding &amp; UIPI Detection</h3>
+      Tier 1 <code>PerMonitorV2</code> <code>PostMessage</code> click, advance, and wheel forwarding mapped via <code>DWMWA_EXTENDED_FRAME_BOUNDS</code> and live WGC frame dimensions; <code>TokenIntegrityLevel</code> badges elevated High-IL games before attach.
     </td>
   </tr>
 </table>
@@ -117,6 +117,8 @@ Registered exclusively via standard Win32 `RegisterHotKey`; conflicts degrade no
 | **Corner Teleport / Next Monitor** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>M</kbd> | Cycle screen corners clockwise or move proportionally across monitors |
 | **Auto / Skip / Hide Game UI** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>A</kbd> / <kbd>S</kbd> / <kbd>H</kbd> | Dispatch per-game Tier 1 `PostMessage` engine action bindings |
 | **Opacity Step (+10% / -10%)** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | Adjust normal overlay opacity and persist to active game profile |
+| **Cycle Disguise Skin** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> | Cycle across Terminal / IDE Comment / Minimal Reader / SpreadsheetLog skins |
+| **Force OCR Rescan** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Prompt a fresh WGC static-window snapshot and rescan current dialogue ROI immediately |
 
 > Switch between **Default Safe / Numpad (`Alt+Num`) / Function Keys (`Alt+F6~F12`)** presets or record custom chords with live conflict highlighting inside **Control Center → Hotkeys & Presets**.
 
@@ -127,11 +129,11 @@ Registered exclusively via standard Win32 `RegisterHotKey`; conflicts degrade no
 ```mermaid
 flowchart LR
     Game["Native Galgame Window"] -->|"WGC GPU Texture"| WGC["WgcCaptureSession\n(CallbackPauseBarrier)"]
-    WGC -->|"Layer 1 (0 Readback)"| D3D["D3D11ProjectionRenderer\n(DirectComposition / FlipDiscard)"]
-    WGC -.->|"Layer 2 TextDisguise Only (8Hz ROI)"| Diff["RoiDiffSampler\n(200ms Debounce)"]
-    Diff --> OCR["WinRT OCR / Lazy ONNX PP-OCR"]
-    OCR --> Trans["TranslationCoordinator\n(7-Part Cache + DPAPI)"]
-    Trans --> Disguise["Child 3 WPF HwndSource\n(StealthTextView 3 Skins)"]
+    WGC -->|"Layer 1 (0 Readback)"| D3D["D3D11ProjectionRenderer\n(DirectComposition · Desat/Dim/Blur)"]
+    WGC -.->|"Layer 2 TextDisguise Only (8Hz ROI)"| Diff["RoiDiffSampler\n(200ms Debounce + Force Rescan)"]
+    Diff --> OCR["WinRT OCR / Lazy ONNX PP-OCR\n(+ Preprocess & Noise Filter)"]
+    OCR --> Trans["TranslationCoordinator\n(2000-Entry Persistent LRU + DPAPI)"]
+    Trans --> Disguise["Child 3 WPF HwndSource\n(StealthTextView 4 Skins · .txt/.md)"]
 
     D3D --> Stage["Child Win32 Stage HWND"]
     Chrome["Child WPF HwndSource\n(DPI-Scaled Fluent Chrome)"] --> Host["NativeOverlayWindowHost\n(WS_EX_LAYERED, No CS_OWNDC)"]
@@ -139,7 +141,7 @@ flowchart LR
     Disguise --> Host
 
     Coord["AppLifecycleCoordinator"] -->|"Intent → Applied → Restored"| Journal[("active-session.json\nAtomic Journal")]
-    Coord -->|"ZBottom / Taskbar / WASAPI"| Stower["TargetWindowStower"]
+    Coord -->|"ZBottom / Taskbar / WASAPI Mute+Vol"| Stower["TargetWindowStower"]
     Coord -->|"PerMonitorV2 PostMessage"| Input["InputForwarder (Tier 1)"]
     Stower -.->|"4-Way Identity Fail-Closed"| Game
     Input -.->|"No Focus Steal"| Game
@@ -149,17 +151,18 @@ flowchart LR
 
 ## Benchmarks & Honesty Boundaries
 
-| Metric | Measured Release (`v0.5.0`) | Spec Budget | Status |
+| Metric | Measured (`v0.5.0` Packages / `M6 v0.6.0` Branch) | Spec Budget | Status |
 |---|---|---|---|
 | **Framework-Dependent Single-File PWS / CPU (`v0.5.0`)** | **`59.12 MB`** / **`0.51%`** (empty dir, shared `.NET 10`) | `45–75 MB` / `< 2%` | Within Budget |
-| **Standard Release Folder Build PWS / CPU (`v0.5.0`)** | **`63.64 MB`** / **`0.58%`** (pure WPF idle `0.000%`, 0 MB lazy ONNX) | `45–75 MB` / `< 2%` | Within Budget |
+| **Standard Release Folder Build PWS / CPU (`M6 v0.6.0`)** | **`69.92 MB`** / **`1.07%`** (`DirectComposition`, `98` frames / 0 errors, incl. dim/blur shader) | `45–75 MB` / `< 2%` | Within Budget |
 | **Standalone Self-Contained Single-File PWS / CPU (`v0.5.0`)** | `127.81 MB` (empty dir, privately mapped `.NET 10`) / **`0.64%`** | Zero Prerequisites | Pass |
 | **WinRT OCR Latency (50 Samples)** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | Well Within Budget |
+| **Live Commercial Engine Probe (`CatSystem2` / `CoreSystem2`, `144 DPI`)** | `ZBottom` sustained **`51.26 FPS`** (`206` frames / 0 errors); volume, dim/blur, static rescan & restore passed | Non-Destructive Real-Game Probe | Pass |
 | **Layer 1 GPU Readbacks / 2.5s Static Hold Extra OCR** | `0` readbacks / `0` extra triggers | `0` / `0` | Pass |
-| **Automated Build, Publish & Tests (`v0.5.0`)** | Debug/Release/Single-File Publish **`0`** warnings · Core `84/84` · OCR/Trans `20/20` · Win32/E2E `48/48` | **`152/152`** | Pass |
+| **Automated Build, Publish & Tests (`M6 v0.6.0`)** | Debug/Release/Single-File Publish **`0`** warnings · Core `99/99` · OCR/Trans `20/20` · Win32/E2E `69/69` | **`188/188`** | Pass |
 
 > [!NOTE]
-> **Scope Honesty**: The `v0.5.0` figures above were measured against self-owned `GhostGal.TestDummy`, isolated empty-directory single-file smoke runs, and live Windows 11 WinRT OCR (see [docs/superpowers/m5/m5-verification-report.md](./docs/superpowers/m5/m5-verification-report.md), [docs/superpowers/m4/m4-verification-report.md](./docs/superpowers/m4/m4-verification-report.md), [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Stylized commercial Galgame raw OCR preprocessing comparisons, downloaded external ONNX model inference memory curves, live paid cloud/Ollama connection probes, 10-minute stability runs, visual yellow-border inspection, `WDA_EXCLUDEFROMCAPTURE` testing, and physical multi-monitor checks remain explicitly marked `NotExecuted`.
+> **Scope Honesty**: The figures above combine self-owned `GhostGal.TestDummy` runs, isolated empty-directory single-file smoke runs, live Windows 11 WinRT OCR, and `M6` non-destructive live probes on a local `CatSystem2` (`CoreSystem2`) title plus a 100% static `#32770` dialog (see [docs/superpowers/m6/m6-verification-report.md](./docs/superpowers/m6/m6-verification-report.md), [docs/superpowers/m5/m5-verification-report.md](./docs/superpowers/m5/m5-verification-report.md), [docs/superpowers/m4/m4-verification-report.md](./docs/superpowers/m4/m4-verification-report.md), [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Steam-launched live `KirikiriZ` (`TVPMainWindow`) gameplay sessions, downloaded external ONNX model inference memory curves, live cloud/Ollama probes, 10-minute stability runs, physical Bluetooth/multi-endpoint audio reconnects, visual yellow-border inspection, and real OBS/meeting `WDA_EXCLUDEFROMCAPTURE` checks remain explicitly marked `NotExecuted`.
 
 ---
 
@@ -193,6 +196,7 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 | **v0.3.0 Brand Identity & Single-File Release** | **Released ([v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | Custom multi-DPI Prism Ghost Frame icons, 4-state tray icons, zero-idle GPU-cached Fluent aurora & micro-motion, embedded-HLSL standalone & framework-dependent single-file packages |
 | **M4 (`v0.4.0`): Disguise Ergonomics & Hardening** | **Released ([v0.4.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0), PR #5)** | Simultaneous Dual-ROI speaker + dialogue editor, virtualized 200-entry searchable/exportable `.txt` history drawer, custom disguise font size/line height/fake header & footer, DeepLX & custom reverse proxy support, DPAPI corrupt-file forensic backup, WinRT language tag badge, DXGI 4-bpp guard, 600ms advance fast-probe, full Fluent UI walkthrough polish, and 0-warning single-file publish |
 | **M5 (`v0.5.0`): Translation Quality, Stealth & Workflow** | **Released ([v0.5.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0), PR #6)** | Per-game Glossary + Custom System Prompt with collision-free cache hashing, one-click Connection Test & Primary→Fallback failover, independent manual retranslate lane, hover-only stealth header auto-hide & recycling-safe context menu, pure-C# Layer 2 OCR preprocessing, keyless profile JSON import/export, 3-state tray checkmarks, sanitized diagnostic bundle, Fluent `ComboBox`/`ContextMenu`/`ToolTip` styles, 3-layer GPU aurora & sliding tab indicator |
+| **M6 (`v0.6.0`): Immersion, Persistent Cache & Quick Attach** | **Verified on branch ([M6 Report](./docs/superpowers/m6/m6-verification-report.md), ready for PR/release)** | Per-game WASAPI volume control with fail-closed `AudioVolume` crash recovery, zero-readback GPU dimming + aspect-compensated 9-tap Gaussian privacy blur, per-game 2,000-entry persistent LRU translation cache, smart picker pinning + read-only engine heuristics (incl. live-verified `CatSystem2`) + fail-closed Quick Reconnect, 4th `SpreadsheetLog` skin + WCAG speaker palette + skin cycle + `.md` export, static-scene WGC refresh + `ForceOcrRescan` + literal OCR noise filter, and 150%-DPI full visual/UX/perf walkthrough polish |
 
 ---
 
@@ -208,7 +212,7 @@ Windows UIPI blocks standard-privilege processes from sending `PostMessage` or m
 <details>
 <summary><strong>What happens to my stowed game if GhostGal crashes or is killed in Task Manager?</strong></summary>
 
-Every mutation is journaled write-ahead to `%LOCALAPPDATA%\GhostGal\active-session.json`. On next startup, GhostGal blocks new attaches and surfaces a one-click safe recovery banner that verifies the 4-way process identity fingerprint before restoring window bounds, styles, taskbar tab, and audio mute state.
+Every mutation is journaled write-ahead to `%LOCALAPPDATA%\GhostGal\active-session.json`. On next startup, GhostGal blocks new attaches and Quick Reconnect, surfacing a one-click safe recovery banner that verifies the 4-way process identity fingerprint before restoring window bounds, styles, taskbar tab, audio mute, and independent volume level.
 
 </details>
 
