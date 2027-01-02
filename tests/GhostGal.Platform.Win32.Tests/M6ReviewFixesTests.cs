@@ -432,4 +432,75 @@ public sealed class M6ReviewFixesTests : IDisposable
             Assert.NotEmpty(store.Load(profileKey, out _));
         });
     }
+
+    [Fact]
+    public void ControlCenter_SwitchingGames_ClearsUnsavedOcrNoiseDraftAndUsesLiveVolumeWhenUnset()
+    {
+        using var dummy = TestDummyHandle.Start(_tempDir, "--audio-mode=none", "WalkthroughCC");
+        var audio = new ControllableAudio(0.45f);
+        string jp = Path.Combine(_tempDir, "active-session.json");
+        string pp = Path.Combine(_tempDir, "profiles.json");
+        string sp = Path.Combine(_tempDir, "settings.json");
+        string cd = Path.Combine(_tempDir, "cache");
+        var cand = new CandidateWindowInfo(dummy.Hwnd, dummy.Process.Id, "GhostGal.TestDummy.exe", "Dummy", dummy.ClassName, TestDummyHandle.ResolveDummyExecutable(), 96, false);
+
+        RunOnSta(() =>
+        {
+            using var host = new NativeOverlayWindowHost(80, 80, 420, 280);
+            using var coord = new AppLifecycleCoordinator(jp, audio, profileStorePath: pp, settingsStorePath: sp, translationCacheDir: cd);
+            Assert.True(coord.Attach(cand, StowStrategy.KeepInPlace, host).Succeeded);
+
+            var cc = new ControlCenterWindow(coord);
+            try
+            {
+                // When TargetVolume is null ("原音量"), slider should reflect live 45% volume instead of jumping to 100%!
+                var sliderVol = Assert.IsType<Slider>(cc.FindName("SliderTargetVolume"));
+                Assert.InRange(sliderVol.Value, 43, 47);
+
+                // Dirty OCR noise draft must reset when detaching/switching games so it never bleeds into the next game!
+                var txtNoise = Assert.IsType<System.Windows.Controls.TextBox>(cc.FindName("TxtOcrNoiseTerms"));
+                txtNoise.Text = "UNSAVED_GAME_A_NOISE";
+                coord.DetachAndRestore();
+                Assert.Equal(string.Empty, txtNoise.Text);
+            }
+            finally
+            {
+                cc.Close();
+                coord.DetachAndRestore();
+            }
+        });
+    }
+
+    [Fact]
+    public void StealthTextView_HotkeyTooltips_ReflectActivePresetAfterAttach()
+    {
+        using var dummy = TestDummyHandle.Start(_tempDir, "--audio-mode=none", "WalkthroughTip");
+        var audio = new ControllableAudio(0.80f);
+        string jp = Path.Combine(_tempDir, "active-session.json");
+        string pp = Path.Combine(_tempDir, "profiles.json");
+        string sp = Path.Combine(_tempDir, "settings.json");
+        string cd = Path.Combine(_tempDir, "cache");
+        var cand = new CandidateWindowInfo(dummy.Hwnd, dummy.Process.Id, "GhostGal.TestDummy.exe", "Dummy", dummy.ClassName, TestDummyHandle.ResolveDummyExecutable(), 96, false);
+
+        RunOnSta(() =>
+        {
+            using var host = new NativeOverlayWindowHost(80, 80, 420, 280);
+            using var coord = new AppLifecycleCoordinator(jp, audio, profileStorePath: pp, settingsStorePath: sp, translationCacheDir: cd);
+            coord.ApplyHotkeySettings(GhostGal.Core.Hotkeys.HotkeyPresetKind.Numpad, GhostGal.Core.Hotkeys.HotkeyPresets.GetPreset(GhostGal.Core.Hotkeys.HotkeyPresetKind.Numpad));
+            Assert.True(coord.Attach(cand, StowStrategy.KeepInPlace, host).Succeeded);
+            coord.ApplyDualRoi(new NormalizedRect(0.1, 0.7, 0.8, 0.2), null, switchToCroppedStrip: false);
+            Assert.True(coord.TrySwitchViewMode(OverlayViewMode.TextDisguise));
+
+            var btnRescan = Assert.IsType<System.Windows.Controls.Button>(host.DisguiseView.FindName("BtnRescan"));
+            var btnCycle = Assert.IsType<System.Windows.Controls.Button>(host.DisguiseView.FindName("BtnCycleSkin"));
+            string rescanTip = btnRescan.ToolTip?.ToString() ?? string.Empty;
+            string cycleTip = btnCycle.ToolTip?.ToString() ?? string.Empty;
+
+            Assert.DoesNotContain("Ctrl+Alt+O", rescanTip);
+            Assert.DoesNotContain("Ctrl+Alt+K", cycleTip);
+            Assert.Contains("Num", rescanTip);
+            Assert.Contains("Num", cycleTip);
+            Assert.True(coord.DetachAndRestore().JournalDeleted);
+        });
+    }
 }

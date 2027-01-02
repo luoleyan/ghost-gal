@@ -121,14 +121,27 @@ public sealed class TrayIconService : IDisposable
         UpdateMenuStates(GhostGal.Core.Overlay.OverlayRunState.Detached, clickThrough: false, muted: false, OverlayViewMode.FullVisual);
     }
 
-    public void UpdateQuickReconnectState(string? exeName, bool available)
+    public void UpdateQuickReconnectState(string? exeName, bool available, bool blockedByJournal = false)
     {
         if (_disposed) return;
-        _itemQuickReconnect.Visible = !string.IsNullOrWhiteSpace(exeName);
-        _itemQuickReconnect.Enabled = available;
-        _itemQuickReconnect.Text = available && !string.IsNullOrWhiteSpace(exeName)
-            ? $"一键重连：{exeName}"
-            : (!string.IsNullOrWhiteSpace(exeName) ? $"上次游戏未运行：{exeName}" : "一键重连上次游戏");
+        _itemQuickReconnect.Visible = !string.IsNullOrWhiteSpace(exeName) || blockedByJournal;
+        _itemQuickReconnect.Enabled = available && !blockedByJournal;
+        if (blockedByJournal)
+        {
+            _itemQuickReconnect.Text = "一键重连已暂停（请先安全恢复）";
+        }
+        else if (available && !string.IsNullOrWhiteSpace(exeName))
+        {
+            _itemQuickReconnect.Text = $"一键重连：{exeName}";
+        }
+        else if (!string.IsNullOrWhiteSpace(exeName))
+        {
+            _itemQuickReconnect.Text = $"上次游戏未运行：{exeName}";
+        }
+        else
+        {
+            _itemQuickReconnect.Text = "一键重连上次游戏";
+        }
     }
 
     public void UpdateMenuStates(
@@ -150,7 +163,7 @@ public sealed class TrayIconService : IDisposable
         _itemMute.Enabled = isAttached;
         _itemMute.Checked = isAttached && muted;
 
-        _itemVolumeMenu.Enabled = isAttached;
+        _itemVolumeMenu.Enabled = isActive;
         _itemVolOriginal.Checked = isAttached && !targetVolume.HasValue;
         _itemVol25.Checked = isAttached && targetVolume is { } v25 && Math.Abs(v25 - 0.25f) <= 0.03f;
         _itemVol50.Checked = isAttached && targetVolume is { } v50 && Math.Abs(v50 - 0.50f) <= 0.03f;

@@ -121,6 +121,12 @@ public sealed class AppLifecycleCoordinator : IDisposable
 
     public bool IsTargetMuted => _isMutedUi;
     public float? CurrentTargetVolume => _activeProfile?.TargetVolume;
+    public float? GetTargetLiveVolume()
+    {
+        if (_attachedTarget is null) return null;
+        var st = _audio.TryGetProcessAudioState(_attachedTarget.Pid);
+        return st.SessionFound && float.IsFinite(st.Volume) ? Math.Clamp(st.Volume, 0.0f, 1.0f) : null;
+    }
     public int CacheEntryCount => _translationCoordinator.CacheEntryCount;
     public long CacheHitCount => _translationCoordinator.CacheHitCount;
     public event Action<string?>? WarningChanged;
@@ -883,6 +889,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
         }
 
         PublishWarnings();
+        _host?.DisguiseView.UpdateHotkeyTooltips(bindings);
         HotkeysChanged?.Invoke(_lastHotkeyResults);
         return _lastHotkeyResults;
     }
@@ -1113,6 +1120,7 @@ public sealed class AppLifecycleCoordinator : IDisposable
                 _activeProfile.CustomDisguiseStatusText,
                 _activeProfile.StealthAutoHideButtons);
             _host.DisguiseView.SetTranslationMode(_activeProfile.TranslationMode);
+            _host.DisguiseView.UpdateHotkeyTooltips(GetActiveHotkeyBindings());
             _host.DisguiseView.UpdateDialogue(_dialogueHistory.Snapshot());
 
             if (_activeProfile.ModeBounds.TryGetValue(OverlayViewMode.TextDisguise, out var savedDisguise))
@@ -2000,7 +2008,6 @@ public sealed class AppLifecycleCoordinator : IDisposable
             }
             _roiSampler.Enable(_host.Renderer.Device, roi, _activeProfile.SpeakerRoi, OnStableRoiCaptured);
             _roiSampler.RequestForceSample();
-            _wgc.RequestFreshFrame();
         }
         _restoreClickThroughAfterBossPeek = null;
 

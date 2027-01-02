@@ -154,6 +154,7 @@ public static class DialogueHistorySearchFilter
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
         return text
+            .Replace(@"\", @"\\", StringComparison.Ordinal)
             .Replace("\r\n", "<br/>", StringComparison.Ordinal)
             .Replace("\n", "<br/>", StringComparison.Ordinal)
             .Replace("\r", "<br/>", StringComparison.Ordinal)

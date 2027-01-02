@@ -335,6 +335,19 @@ public sealed class M6CoreFeaturesTests : IDisposable
         Assert.Equal(GameEnginePreset.UniversalAdv, cs2Game.Preset);
     }
 
+    [Fact]
+    public void FormatMarkdownTranscript_EscapesBackslashBeforePipeSoTableNeverBreaks()
+    {
+        var entries = new[]
+        {
+            new DialogueHistoryEntry(1, DateTimeOffset.UtcNow, @"A\|B", @"path\to|file", null, false, 10, 0, null),
+        };
+
+        string md = DialogueHistorySearchFilter.FormatMarkdownTranscript(entries, TranslationMode.OriginalOnly, includeTimestamps: false);
+        Assert.Contains(@"A\\\|B", md);
+        Assert.Contains(@"path\\to\|file", md);
+    }
+
     private sealed class DelegateBackend(Func<TranslationRequest, Task<string>> fn) : ITranslationBackend
     {
         public Task<string> TranslateAsync(TranslationRequest request, CancellationToken ct) => fn(request);

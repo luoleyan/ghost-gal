@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using GhostGal.App.Theming;
 using GhostGal.Core.Diagnostics;
+using GhostGal.Core.Hotkeys;
 using GhostGal.Core.Ocr;
 using GhostGal.Core.Profiles;
 using GhostGal.Core.Theming;
@@ -40,7 +41,8 @@ public sealed record DisguiseLineRow(
     MediaBrush SecondaryBrush,
     MediaBrush RowBackground,
     MediaBrush RowBorderBrush,
-    Thickness RowBorderThickness);
+    Thickness RowBorderThickness,
+    CornerRadius RowCornerRadius);
 
 /// <summary>
 /// Three zero-idle-CPU office disguise skins (Terminal Build Log, IDE Code Comment, Minimal Reader Strip)
@@ -105,6 +107,21 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
     public void TriggerCycleSkin() => CycleSkinRequested?.Invoke();
     public void TriggerForceRescan() => ForceRescanRequested?.Invoke();
+
+    public void UpdateHotkeyTooltips(IReadOnlyList<HotkeyBinding> bindings)
+    {
+        if (bindings is null) return;
+        string FormatSuffix(HotkeyAction action)
+        {
+            var b = bindings.FirstOrDefault(x => x.Action == action);
+            return b is not null && b.VirtualKey != 0
+                ? $" ({HotkeyFormatter.Format(b.Modifiers, b.VirtualKey)})"
+                : string.Empty;
+        }
+
+        BtnRescan.ToolTip = $"强制立即重扫当前对话框{FormatSuffix(HotkeyAction.ForceOcrRescan)}";
+        BtnCycleSkin.ToolTip = $"循环切换 4 套办公伪装皮肤{FormatSuffix(HotkeyAction.CycleDisguiseSkin)}";
+    }
 
     private static SolidColorBrush ResolveSpeakerBrush(string speaker, ResolvedTheme theme)
     {
@@ -473,7 +490,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
                     RowBorderBrush: isLatest ? subtleBorder : MediaBrushes.Transparent,
-                    RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0)));
+                    RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0),
+                    RowCornerRadius: new CornerRadius(6)));
             }
             else if (_skin == DisguiseSkinKind.SpreadsheetLog)
             {
@@ -508,7 +526,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
                     RowBorderBrush: subtleBorder,
-                    RowBorderThickness: new Thickness(0, 0, 0, 1)));
+                    RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0, 0, 0, 1),
+                    RowCornerRadius: isLatest ? new CornerRadius(6) : new CornerRadius(0)));
             }
             else if (_skin == DisguiseSkinKind.IdeComment)
             {
@@ -542,7 +561,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
                     RowBorderBrush: MediaBrushes.Transparent,
-                    RowBorderThickness: new Thickness(0)));
+                    RowBorderThickness: new Thickness(0),
+                    RowCornerRadius: new CornerRadius(6)));
             }
             else
             {
@@ -572,7 +592,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
                     RowBorderBrush: isLatest ? subtleBorder : MediaBrushes.Transparent,
-                    RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0)));
+                    RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0),
+                    RowCornerRadius: new CornerRadius(6)));
             }
         }
 
@@ -674,6 +695,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
     private void OnCopyAllHistoryClick(object sender, RoutedEventArgs e)
     {
+        var exportSource = _isHistoryDrawerOpen ? _currentDisplayedEntries : _history;
         string text = BuildFormattedTranscript(includeTimestamps: true);
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -683,14 +705,15 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         try
         {
             WpfClipboard.SetText(text);
-            SetStatusBanner($"已复制 {_currentDisplayedEntries.Count} 条历史台词到剪贴板");
+            SetStatusBanner($"已复制 {exportSource.Count} 条历史台词到剪贴板");
         }
         catch { }
     }
 
     private void OnExportHistoryClick(object sender, RoutedEventArgs e)
     {
-        if (_currentDisplayedEntries.Count == 0)
+        var exportSource = _isHistoryDrawerOpen ? _currentDisplayedEntries : _history;
+        if (exportSource.Count == 0)
         {
             SetStatusBanner("当前没有可导出的历史台词");
             return;
@@ -708,7 +731,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         try
         {
             ExportTranscriptToFile(dlg.FileName);
-            SetStatusBanner($"已导出 {_currentDisplayedEntries.Count} 条台词至 {Path.GetFileName(dlg.FileName)}");
+            SetStatusBanner($"已导出 {exportSource.Count} 条台词至 {Path.GetFileName(dlg.FileName)}");
         }
         catch (Exception ex)
         {
@@ -718,7 +741,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
     private void OnExportMarkdownClick(object sender, RoutedEventArgs e)
     {
-        if (_currentDisplayedEntries.Count == 0)
+        var exportSource = _isHistoryDrawerOpen ? _currentDisplayedEntries : _history;
+        if (exportSource.Count == 0)
         {
             SetStatusBanner("当前没有可导出的历史台词");
             return;
@@ -736,7 +760,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         try
         {
             ExportMarkdownTranscriptToFile(dlg.FileName);
-            SetStatusBanner($"已导出 {_currentDisplayedEntries.Count} 条 Markdown 记录至 {Path.GetFileName(dlg.FileName)}");
+            SetStatusBanner($"已导出 {exportSource.Count} 条 Markdown 记录至 {Path.GetFileName(dlg.FileName)}");
         }
         catch (Exception ex)
         {

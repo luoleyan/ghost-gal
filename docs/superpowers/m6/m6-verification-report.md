@@ -38,10 +38,10 @@
 | Debug Build | `dotnet build GhostGal.sln -c Debug --disable-build-servers --no-restore -m:1` | **PASS** (0 warnings, 0 errors) |
 | Release Build | `dotnet build GhostGal.sln -c Release --disable-build-servers --no-restore -m:1` | **PASS** (0 warnings, 0 errors) |
 | Single-File Publish | `dotnet publish src/GhostGal.App/GhostGal.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true ...` | **PASS** (0 warnings, 0 errors) |
-| `GhostGal.Core.Tests` | `dotnet test tests/GhostGal.Core.Tests/... -c Debug --no-build` | **PASS (98 / 98)** |
+| `GhostGal.Core.Tests` | `dotnet test tests/GhostGal.Core.Tests/... -c Debug --no-build` | **PASS (99 / 99)** |
 | `GhostGal.OcrAndTranslate.Tests` | `dotnet test tests/GhostGal.OcrAndTranslate.Tests/... -c Debug --no-build` | **PASS (20 / 20)** |
-| `GhostGal.Platform.Win32.Tests` | `dotnet test tests/GhostGal.Platform.Win32.Tests/... -c Debug --no-build` (live interactive desktop) | **PASS (67 / 67)** |
-| **Total Automated Suite** | All 3 test assemblies | **185 / 185 PASS (0 failed, 0 skipped)** |
+| `GhostGal.Platform.Win32.Tests` | `dotnet test tests/GhostGal.Platform.Win32.Tests/... -c Debug --no-build` (live interactive desktop) | **PASS (69 / 69)** |
+| **Total Automated Suite** | All 3 test assemblies | **188 / 188 PASS (0 failed, 0 skipped)** |
 | Static Red-Line Audit (`src/`) | Forbidden APIs (`ReadProcessMemory`, `WriteProcessMemory`, `SetWindowsHookEx`, `GetAsyncKeyState`, `SendInput`, `GWLP_HWNDPARENT`, `VirtualAllocEx`, `CreateRemoteThread`, `LoadLibrary`) | **PASS (0 violations)** |
 | Layer 1 Zero-Readback (`D3D11ProjectionRenderer.cs`) | No `ResourceUsage.Staging`, `CopyResource`, `CopySubresourceRegion`, `.Map(` | **PASS (0 matches)** |
 | Phase 0 Isolation | `git diff main -- spikes/` | **PASS (0 lines changed)** |
@@ -50,11 +50,11 @@
 
 ## 3. Release Layer 1 Performance Benchmark (`GhostGal.TestDummy`)
 
-- **Configuration**: Release build (`GhostGal.App.exe --benchmark-hwnd`), `DirectComposition` backend, interactive Windows 11 desktop.
-- **Presents**: `94` frames / `0` present errors (`0` black-flash errors).
-- **Private Working Set (PWS)**: **`66.99 MB`** (within `45–75 MB` target budget).
-- **Steady Multi-Core CPU**: **`0.69%`** (well below `< 2%` target budget).
-- **GC Heap**: `5.44 MB`.
+- **Configuration**: Post-polish Release build (`GhostGal.App.exe --benchmark-hwnd`), `.NET 10.0.16`, OS Build `26300`, `DirectComposition` backend, interactive Windows 11 desktop.
+- **Presents**: `98` frames / `0` present errors (`0` black-flash errors).
+- **Private Working Set (PWS)**: **`69.92 MB`** (within `45–75 MB` target budget).
+- **Steady Multi-Core CPU**: **`1.07%`** (well below `< 2%` target budget).
+- **GC Heap**: `7.43 MB`.
 - **Clean Detach Recovery**: `JournalDeletedOnDetach = true`.
 
 ---
@@ -105,7 +105,25 @@ An independent Pro reviewer audited `42f471f..5e52b66` in a fresh read-only cont
 
 ---
 
-## 6. Explicitly Unexecuted / Out-of-Scope Verification Boundaries (`NotExecuted`)
+## 6. Full-Process Style, Layout, Interaction, Function & Performance Walkthrough Closure
+
+Live 150%-DPI Dark & Light visual rendering across `TargetPickerWindow`, all 5 `ControlCenterWindow` tabs, and all 4 `StealthTextView` disguise skins (compact `480×250` + expanded drawer `620×310`) caught and closed 11 additional visual, layout, shader, UX, and performance issues:
+
+1. **Long-Title Hard Clipping (`TargetPickerWindow.xaml`)**: Replaced fixed-`MaxWidth` horizontal `StackPanel` with 2-column `Grid (Auto / *)` so long titles cleanly ellipsize before right-side pills at any width/DPI.
+2. **Selected Tab Pill Right-Border Clipping (`GhostGalStyles.xaml`, `ControlCenterWindow.xaml.cs`)**: Replaced legacy WPF `TabPanel` with horizontal `StackPanel` and refined `TabIndicatorPill` alignment; added `Padding="0,0,8,4"` on scrollable tabs for crisp scrollbar breathing room.
+3. **SpreadsheetLog Table Alignment & Straight Dividers (`StealthTextView.xaml/.cs`)**: Enabled `Grid.IsSharedSizeScope` (`SharedSizeGroup="PrefixCol"`) for vertical column alignment across all skins, and square bottom dividers (`CornerRadius=0`) on non-latest spreadsheet rows.
+4. **Aspect-Compensated 9-Tap GPU Privacy Blur (`CropBlit.hlsl`, `D3D11ProjectionRenderer.cs`)**: Added `SourceMetrics (1/srcW, 1/srcH)` to `CropParamsCBuffer` so 9-tap Gaussian blur remains isotropic on 16:9 / ultrawide windows with zero extra readbacks.
+5. **Dynamic Hotkey Tooltips (`StealthTextView.xaml.cs`, `AppLifecycleCoordinator.cs`)**: `BtnRescan` and `BtnCycleSkin` tooltips now reflect the active hotkey preset instead of hardcoded chords.
+6. **Zero-Stutter Cache Stats Updates (`ControlCenterWindow.xaml.cs`)**: Replaced full `RefreshAll()` on `CacheStatsChanged` with lightweight `RefreshCacheStatsOnly()`, eliminating per-translation disk reads, WinRT COM enumeration, and list rebuilds.
+7. **Un-Boss WGC Deduplication (`AppLifecycleCoordinator.cs`)**: Removed redundant `RequestFreshFrame()` immediately after `ResumeAsync()` in `ExitBossHiddenAsync()`.
+8. **Post-Recovery Picker Refresh (`TargetPickerWindow.xaml.cs`)**: `OnRecoverJournalClick` now calls `RefreshCandidateList()` so `QuickReconnectBanner` appears immediately after recovery.
+9. **Tray Journal-Blocked & BossHidden Consistency (`App.xaml.cs`, `TrayIconService.cs`)**: Displays explicit `"一键重连已暂停（请先安全恢复）"` when blocked by `active-session.json` and disables volume menu while `BossHidden`.
+10. **Markdown Escape & Export Count Consistency (`DialogueHistorySearchFilter.cs`, `StealthTextView.xaml.cs`)**: Escapes `\` before `|` in Markdown cells and reports actual exported row counts across collapsed/expanded drawer states.
+11. **Live Unset-Volume Anchor & Draft Isolation (`ControlCenterWindow.xaml.cs`, `AppLifecycleCoordinator.cs`)**: Anchors unset `SliderTargetVolume` to live WASAPI volume instead of snapping to `100%`, and clears `_hasUnsavedOcrNoiseDraft` / `_hasUnsavedDisguiseTitleDraft` on game switch/detach.
+
+---
+
+## 7. Explicitly Unexecuted / Out-of-Scope Verification Boundaries (`NotExecuted`)
 
 - **Live Steam-launched KirikiriZ (`TVPMainWindow`) gameplay session**: `NotExecuted` (requires user launching via Steam client).
 - **Live multi-session WASAPI hardware / Bluetooth headset switch / non-default audio endpoint transitions**: `NotExecuted` on physical hardware (single-session live WASAPI verified on `CatSystem2` + multi-session partial-failure fail-closed logic verified via unit/integration tests).

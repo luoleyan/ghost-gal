@@ -389,6 +389,7 @@ public partial class TargetPickerWindow : Window
         TxtJournalStatus.Text = report.Summary;
         TxtFooterStatus.Text = report.Summary;
         UpdateJournalBanner();
+        RefreshCandidateList();
         UpdateAttachButtonState();
     }
 

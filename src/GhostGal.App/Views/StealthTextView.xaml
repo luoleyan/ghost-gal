@@ -164,6 +164,7 @@
                Background="Transparent"
                BorderThickness="0"
                Padding="10,8"
+               Grid.IsSharedSizeScope="True"
                ItemContainerStyle="{StaticResource DisguiseListBoxItemStyle}"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -175,7 +176,7 @@
             <Border Background="{Binding RowBackground}"
                     BorderBrush="{Binding RowBorderBrush}"
                     BorderThickness="{Binding RowBorderThickness}"
-                    CornerRadius="6"
+                    CornerRadius="{Binding RowCornerRadius}"
                     Padding="8,5"
                     Margin="0,0,0,5"
                     Cursor="Hand"
@@ -196,7 +197,7 @@
               </Border.ContextMenu>
               <Grid>
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="PrefixCol" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"

@@ -29,6 +29,7 @@ public sealed class D3D11ProjectionRenderer : IDisposable
         public Vector4 CropRect;
         public Vector4 QuadRect;
         public Vector4 FilterParams;
+        public Vector4 SourceMetrics;
     }
 
     private readonly object _renderLock = new();
@@ -222,12 +223,15 @@ public sealed class D3D11ProjectionRenderer : IDisposable
                 var (scaleX, scaleY, offsetX, offsetY) = CoordinateMapper.ComputeAspectFitNormalized(
                     new PixelSize(_width, _height), _lastSourceSize, crop);
 
-                float texelScale = 1.0f / Math.Max(1, Math.Min(_lastSourceSize.Width, _lastSourceSize.Height));
+                float invW = 1.0f / Math.Max(1, _lastSourceSize.Width);
+                float invH = 1.0f / Math.Max(1, _lastSourceSize.Height);
+                float texelScale = Math.Max(invW, invH);
                 var cb = new CropParamsCBuffer
                 {
                     CropRect = new Vector4((float)crop.X, (float)crop.Y, (float)crop.Width, (float)crop.Height),
                     QuadRect = new Vector4(offsetX, offsetY, scaleX, scaleY),
                     FilterParams = new Vector4(_desaturationAmount, _dimmingAmount, _privacyBlurAmount, texelScale),
+                    SourceMetrics = new Vector4(invW, invH, 0.0f, 0.0f),
                 };
                 _context.UpdateSubresource(in cb, _cbuffer);
 

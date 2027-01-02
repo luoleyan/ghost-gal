@@ -3,9 +3,10 @@ SamplerState LinearClamp : register(s0);
 
 cbuffer CropParams : register(b0)
 {
-    float4 CropRect;     // (x, y, width, height) in [0..1]
-    float4 QuadRect;     // (offsetX, offsetY, scaleX, scaleY) in [0..1]
-    float4 FilterParams; // x = Desaturation [0..1], y = Dimming [0..0.75], z = PrivacyBlur [0..1], w = TexelScale
+    float4 CropRect;      // (x, y, width, height) in [0..1]
+    float4 QuadRect;      // (offsetX, offsetY, scaleX, scaleY) in [0..1]
+    float4 FilterParams;  // x = Desaturation [0..1], y = Dimming [0..0.75], z = PrivacyBlur [0..1], w = TexelScaleY
+    float4 SourceMetrics; // x = 1/srcW, y = 1/srcH, zw = reserved
 };
 
 struct VSOut
@@ -38,9 +39,11 @@ float4 PSMain(VSOut input) : SV_Target
     {
         float2 minUv = CropRect.xy;
         float2 maxUv = CropRect.xy + CropRect.zw;
-        float radius = blur * max(FilterParams.w * 7.5, 0.0055);
-        float2 dx = float2(radius, 0.0);
-        float2 dy = float2(0.0, radius);
+        // Aspect-compensated 9-tap Gaussian privacy blur so blur kernel stays circular on 16:9 / ultrawide sources.
+        float2 invSize = max(SourceMetrics.xy, float2(1e-5, 1e-5));
+        float2 radiusPx = max(invSize * 7.5, float2(0.0032, 0.0032));
+        float2 dx = float2(blur * radiusPx.x, 0.0);
+        float2 dy = float2(0.0, blur * radiusPx.y);
 
         rgb  = SourceTex.Sample(LinearClamp, sampleUv).rgb * 0.25;
         rgb += SourceTex.Sample(LinearClamp, clamp(sampleUv + dx, minUv, maxUv)).rgb * 0.125;

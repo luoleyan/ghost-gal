@@ -147,13 +147,19 @@ public partial class App : System.Windows.Application
         string? lastExe = _coordinator.CurrentSettings.SanitizedLastAttachedExeName;
         if (_coordinator.SessionState.RunState != GhostGal.Core.Overlay.OverlayRunState.Detached || string.IsNullOrWhiteSpace(lastExe))
         {
-            _tray.UpdateQuickReconnectState(null, available: false);
+            _tray.UpdateQuickReconnectState(null, available: false, blockedByJournal: false);
+            return;
+        }
+
+        if (_coordinator.HasUnresolvedJournal())
+        {
+            _tray.UpdateQuickReconnectState(lastExe, available: false, blockedByJournal: true);
             return;
         }
 
         var candidates = TargetWindowInspector.EnumerateCandidateWindows(_overlayHost.TopHwnd);
         var match = _coordinator.FindReconnectableLastCandidate(candidates);
-        _tray.UpdateQuickReconnectState(lastExe, available: match is not null);
+        _tray.UpdateQuickReconnectState(lastExe, available: match is not null, blockedByJournal: false);
     }
 
     private void ShowPickerWindow()

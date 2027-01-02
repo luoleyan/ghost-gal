@@ -155,7 +155,23 @@ public partial class ControlCenterWindow : Window
     private void OnCoordinatorHotkeysChanged(IReadOnlyList<HotkeyRegistrationResult> _) => DispatchRefresh();
     private void OnCoordinatorWarningChanged(string? _) => DispatchRefresh();
     private void OnCoordinatorTargetVolumeChanged(float? _) => DispatchRefresh();
-    private void OnCoordinatorCacheStatsChanged() => DispatchRefresh();
+    private void OnCoordinatorCacheStatsChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(RefreshCacheStatsOnly);
+            return;
+        }
+        RefreshCacheStatsOnly();
+    }
+
+    private void RefreshCacheStatsOnly()
+    {
+        if (TxtCacheStats is null || BtnClearTranslationCache is null) return;
+        bool attached = _coordinator.ActiveProfile is not null && _coordinator.AttachedTarget is not null;
+        TxtCacheStats.Text = $"当前游戏持久化译文缓存：{_coordinator.CacheEntryCount} 条 · 本次命中 {_coordinator.CacheHitCount} 次（重启/读档 0ms 秒出，零密钥存储）";
+        BtnClearTranslationCache.IsEnabled = attached && _coordinator.CacheEntryCount > 0;
+    }
 
     private void DispatchRefresh()
     {
@@ -194,11 +210,13 @@ public partial class ControlCenterWindow : Window
             string? currentKey = profile?.ProfileKey;
             if (!string.Equals(currentKey, _lastBoundProfileKey, StringComparison.OrdinalIgnoreCase))
             {
-                // Switching games or detaching must immediately drop any uncommitted slider/volume debounce
-                // from the previous game so it can never bleed into the newly attached game.
+                // Switching games or detaching must immediately drop any uncommitted slider/volume/noise drafts
+                // from the previous game so they can never bleed into the newly attached game.
                 _lastBoundProfileKey = currentKey;
                 _pendingVolumeCommit = null;
                 _pendingSliderSave = false;
+                _hasUnsavedOcrNoiseDraft = false;
+                _hasUnsavedDisguiseTitleDraft = false;
                 _sliderSaveDebounce.Stop();
             }
 
@@ -265,7 +283,8 @@ public partial class ControlCenterWindow : Window
                     }
                     else
                     {
-                        SliderTargetVolume.Value = 100;
+                        float liveVol = _coordinator.GetTargetLiveVolume() ?? 1.0f;
+                        SliderTargetVolume.Value = Math.Round(liveVol * 100.0);
                         TxtTargetVolumeValue.Text = "原音量";
                     }
                 }
@@ -491,9 +510,9 @@ public partial class ControlCenterWindow : Window
         try
         {
             var topLeft = tab.TransformToAncestor(MainTabs).Transform(new System.Windows.Point(0, 0));
-            double targetW = Math.Max(20, tab.ActualWidth - 36);
+            double targetW = Math.Max(20, tab.ActualWidth - 28);
             double targetX = topLeft.X + ((tab.ActualWidth - targetW) / 2.0);
-            double targetY = topLeft.Y + tab.ActualHeight - 4.0;
+            double targetY = topLeft.Y + tab.ActualHeight - 1.5;
             TabIndicatorShift.Y = targetY;
 
             if (!animate || !MotionHelper.AnimationsEnabled || TabIndicatorPill.Opacity < 0.05)
@@ -728,7 +747,8 @@ public partial class ControlCenterWindow : Window
             _suppressControlEvents = true;
             try
             {
-                SliderTargetVolume.Value = 100;
+                float liveVol = _coordinator.GetTargetLiveVolume() ?? 1.0f;
+                SliderTargetVolume.Value = Math.Round(liveVol * 100.0);
                 TxtTargetVolumeValue.Text = "原音量";
                 BtnResetTargetVolume.IsEnabled = false;
             }
