@@ -10,16 +10,16 @@
 
 [简体中文](./README.md) · **English**
 
-[![Release v0.5.0](https://img.shields.io/badge/Release-v0.5.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0)
+[![Release v0.6.0](https://img.shields.io/badge/Release-v0.6.0-0EA5E9.svg?style=flat-square)](https://github.com/luoleyan/ghost-gal/releases/tag/v0.6.0)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg?style=flat-square)](./LICENSE)
 [![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2019041%2B%20%2F%2011%20x64-0284C7.svg?style=flat-square)](#prerequisites--build)
-[![Single-File PWS: 59.1 MB](https://img.shields.io/badge/Release%20PWS-59.1%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
-[![Steady CPU: 0.51%](https://img.shields.io/badge/Steady%20CPU-0.51%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Single-File PWS: 65.7 MB](https://img.shields.io/badge/Release%20PWS-65.7%20MB-059669.svg?style=flat-square)](#benchmarks--honesty-boundaries)
+[![Steady CPU: 1.07%](https://img.shields.io/badge/Steady%20CPU-1.07%25-10B981.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 [![WinRT OCR P95: 8 ms](https://img.shields.io/badge/WinRT%20OCR%20P95-8%20ms-8B5CF6.svg?style=flat-square)](#benchmarks--honesty-boundaries)
 
 <p>
-  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0">Download v0.5.0</a> ·
+  <a href="https://github.com/luoleyan/ghost-gal/releases/tag/v0.6.0">Download v0.6.0</a> ·
   <a href="#30-second-quick-start">Quick Start</a> ·
   <a href="#key-features">Features</a> ·
   <a href="#architecture--recovery-pipeline">Architecture</a> ·
@@ -51,7 +51,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>⚡ WGC + D3D11 Zero-Readback Pipeline, Dual-ROI &amp; GPU Dim/Blur</h3>
-      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>Dual-ROI Crop Editor</strong> (simultaneous cyan dialogue box + emerald speaker nameplate selection, <code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and zero-readback GPU <strong>desaturation + dimming (0–75%) + aspect-compensated 9-tap Gaussian privacy blur</strong>. Calibrated <code>v0.5.0</code> framework-dependent single-file footprint: <code>59.12 MB</code> PWS / <code>0.51%</code> CPU; current M6 Release build: <code>69.92 MB</code> PWS / <code>1.07%</code> CPU.
+      <code>DirectComposition</code> primary backend with automatic <code>FlipDiscard</code> fallback, embedded-shader live <strong>Dual-ROI Crop Editor</strong> (simultaneous cyan dialogue box + emerald speaker nameplate selection, <code>FullVisual</code> ↔ <code>CroppedStrip</code> per-mode bounds), and zero-readback GPU <strong>desaturation + dimming (0–75%) + aspect-compensated 9-tap Gaussian privacy blur</strong>. Isolated <code>v0.6.0</code> framework-dependent single-file footprint: <code>65.74 MB</code> PWS / <code>1.07%</code> steady multi-core CPU.
     </td>
   </tr>
   <tr>
@@ -90,9 +90,9 @@
 
 ## 30-Second Quick Start
 
-1. **Download Prebuilt Single-File Release (Recommended)**: Grab [**v0.5.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0):
-   - **Standalone (Zero Prerequisites)**: `GhostGal-v0.5.0-win-x64-standalone.exe` (or `.zip`) — bundles `.NET 10`, double-click anywhere (isolated empty-dir smoke PWS `127.81 MB` / CPU `0.64%`).
-   - **Framework-Dependent (Lowest RAM)**: `GhostGal-v0.5.0-win-x64-framework-dependent.exe` (requires `.NET 10 Desktop Runtime x64`; isolated empty-dir smoke PWS `59.12 MB` / CPU `0.51%`).
+1. **Download Prebuilt Single-File Release (Recommended)**: Grab [**v0.6.0**](https://github.com/luoleyan/ghost-gal/releases/tag/v0.6.0):
+   - **Standalone (Zero Prerequisites)**: `GhostGal-v0.6.0-win-x64-standalone.exe` (or `.zip`) — bundles `.NET 10`, double-click anywhere (isolated empty-dir smoke PWS `131.92 MB` / CPU `1.19%`).
+   - **Framework-Dependent (Lowest RAM)**: `GhostGal-v0.6.0-win-x64-framework-dependent.exe` (requires `.NET 10 Desktop Runtime x64`; isolated empty-dir smoke PWS `65.74 MB` / CPU `1.07%`).
 2. **Launch your Galgame** in **Windowed** or **Borderless Windowed** mode (exclusive fullscreen bypasses Windows DWM composition).
 3. **Attach & Choose View**: Search or double-click your game in the picker (`ZBottomAndHideTaskbar` default, UIPI badges). Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> for Cropped Strip or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> for Text Disguise.
 4. **Lock, Peek & Boss Key**: Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> for click-through + 30Hz dodge; press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> during Text Disguise to flash full visuals for branching choices; press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> anytime to hide/mute or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> for emergency full restore.
@@ -151,15 +151,15 @@ flowchart LR
 
 ## Benchmarks & Honesty Boundaries
 
-| Metric | Measured (`v0.5.0` Packages / `M6 v0.6.0` Branch) | Spec Budget | Status |
+| Metric | Measured Release (`v0.6.0`) | Spec Budget | Status |
 |---|---|---|---|
-| **Framework-Dependent Single-File PWS / CPU (`v0.5.0`)** | **`59.12 MB`** / **`0.51%`** (empty dir, shared `.NET 10`) | `45–75 MB` / `< 2%` | Within Budget |
-| **Standard Release Folder Build PWS / CPU (`M6 v0.6.0`)** | **`69.92 MB`** / **`1.07%`** (`DirectComposition`, `98` frames / 0 errors, incl. dim/blur shader) | `45–75 MB` / `< 2%` | Within Budget |
-| **Standalone Self-Contained Single-File PWS / CPU (`v0.5.0`)** | `127.81 MB` (empty dir, privately mapped `.NET 10`) / **`0.64%`** | Zero Prerequisites | Pass |
+| **Framework-Dependent Single-File PWS / CPU (`v0.6.0`)** | **`65.74 MB`** / **`1.07%`** (`41.52 MB`, empty dir, shared `.NET 10`, `97` frames / 0 errors) | `45–75 MB` / `< 2%` | Within Budget |
+| **Standard Release Folder Build PWS / CPU (`v0.6.0`)** | **`69.92 MB`** / **`1.07%`** (`DirectComposition`, `98` frames / 0 errors, incl. dim/blur shader) | `45–75 MB` / `< 2%` | Within Budget |
+| **Standalone Self-Contained Single-File PWS / CPU (`v0.6.0`)** | `131.92 MB` (`84.37 MB`, empty dir, privately mapped `.NET 10`) / **`1.19%`** (`95` frames / 0 errors) | Zero Prerequisites | Pass |
 | **WinRT OCR Latency (50 Samples)** | Avg **`4.9 ms`** · P50 **`4 ms`** · P95 **`8 ms`** | P95 `< 150 ms` | Well Within Budget |
 | **Live Commercial Engine Probe (`CatSystem2` / `CoreSystem2`, `144 DPI`)** | `ZBottom` sustained **`51.26 FPS`** (`206` frames / 0 errors); volume, dim/blur, static rescan & restore passed | Non-Destructive Real-Game Probe | Pass |
 | **Layer 1 GPU Readbacks / 2.5s Static Hold Extra OCR** | `0` readbacks / `0` extra triggers | `0` / `0` | Pass |
-| **Automated Build, Publish & Tests (`M6 v0.6.0`)** | Debug/Release/Single-File Publish **`0`** warnings · Core `99/99` · OCR/Trans `20/20` · Win32/E2E `69/69` | **`188/188`** | Pass |
+| **Automated Build, Publish & Tests (`v0.6.0`)** | Debug/Release/Single-File Publish **`0`** warnings · Core `99/99` · OCR/Trans `20/20` · Win32/E2E `69/69` | **`188/188`** | Pass |
 
 > [!NOTE]
 > **Scope Honesty**: The figures above combine self-owned `GhostGal.TestDummy` runs, isolated empty-directory single-file smoke runs, live Windows 11 WinRT OCR, and `M6` non-destructive live probes on a local `CatSystem2` (`CoreSystem2`) title plus a 100% static `#32770` dialog (see [docs/superpowers/m6/m6-verification-report.md](./docs/superpowers/m6/m6-verification-report.md), [docs/superpowers/m5/m5-verification-report.md](./docs/superpowers/m5/m5-verification-report.md), [docs/superpowers/m4/m4-verification-report.md](./docs/superpowers/m4/m4-verification-report.md), [docs/superpowers/m3/m3-verification-report.md](./docs/superpowers/m3/m3-verification-report.md), [docs/superpowers/m2/m2-verification-report.md](./docs/superpowers/m2/m2-verification-report.md), and [docs/superpowers/m1/m1-real-game-verification-report.md](./docs/superpowers/m1/m1-real-game-verification-report.md)). Steam-launched live `KirikiriZ` (`TVPMainWindow`) gameplay sessions, downloaded external ONNX model inference memory curves, live cloud/Ollama probes, 10-minute stability runs, physical Bluetooth/multi-endpoint audio reconnects, visual yellow-border inspection, and real OBS/meeting `WDA_EXCLUDEFROMCAPTURE` checks remain explicitly marked `NotExecuted`.
@@ -169,7 +169,7 @@ flowchart LR
 ## Prerequisites & Build
 
 - **OS**: Windows 10 Build `19041` (2004)+ / Windows 11 `x64` (WGC borderless API requires Build `20348+`; Mica backdrop requires Windows 11 `22621+` with graceful Win10 fallback).
-- **End Users**: The [v0.5.0 standalone single-file `.exe`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0) requires **no `.NET` installation**; the framework-dependent single-file `.exe` requires `.NET 10 LTS` Desktop Runtime (`x64`).
+- **End Users**: The [v0.6.0 standalone single-file `.exe`](https://github.com/luoleyan/ghost-gal/releases/tag/v0.6.0) requires **no `.NET` installation**; the framework-dependent single-file `.exe` requires `.NET 10 LTS` Desktop Runtime (`x64`).
 - **Source Build**: .NET SDK supporting `net10.0-windows10.0.26100.0`; Direct3D 11 (`FeatureLevel 11.0+`) GPU.
 
 ```powershell
@@ -180,7 +180,7 @@ dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
 # Package reproducible win-x64 standalone & framework-dependent single-file EXEs + SHA256SUMS.txt
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.5.0
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.6.0
 ```
 
 ---
@@ -196,7 +196,7 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.
 | **v0.3.0 Brand Identity & Single-File Release** | **Released ([v0.3.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.3.0), PR #4)** | Custom multi-DPI Prism Ghost Frame icons, 4-state tray icons, zero-idle GPU-cached Fluent aurora & micro-motion, embedded-HLSL standalone & framework-dependent single-file packages |
 | **M4 (`v0.4.0`): Disguise Ergonomics & Hardening** | **Released ([v0.4.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.4.0), PR #5)** | Simultaneous Dual-ROI speaker + dialogue editor, virtualized 200-entry searchable/exportable `.txt` history drawer, custom disguise font size/line height/fake header & footer, DeepLX & custom reverse proxy support, DPAPI corrupt-file forensic backup, WinRT language tag badge, DXGI 4-bpp guard, 600ms advance fast-probe, full Fluent UI walkthrough polish, and 0-warning single-file publish |
 | **M5 (`v0.5.0`): Translation Quality, Stealth & Workflow** | **Released ([v0.5.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.5.0), PR #6)** | Per-game Glossary + Custom System Prompt with collision-free cache hashing, one-click Connection Test & Primary→Fallback failover, independent manual retranslate lane, hover-only stealth header auto-hide & recycling-safe context menu, pure-C# Layer 2 OCR preprocessing, keyless profile JSON import/export, 3-state tray checkmarks, sanitized diagnostic bundle, Fluent `ComboBox`/`ContextMenu`/`ToolTip` styles, 3-layer GPU aurora & sliding tab indicator |
-| **M6 (`v0.6.0`): Immersion, Persistent Cache & Quick Attach** | **Verified on branch ([M6 Report](./docs/superpowers/m6/m6-verification-report.md), ready for PR/release)** | Per-game WASAPI volume control with fail-closed `AudioVolume` crash recovery, zero-readback GPU dimming + aspect-compensated 9-tap Gaussian privacy blur, per-game 2,000-entry persistent LRU translation cache, smart picker pinning + read-only engine heuristics (incl. live-verified `CatSystem2`) + fail-closed Quick Reconnect, 4th `SpreadsheetLog` skin + WCAG speaker palette + skin cycle + `.md` export, static-scene WGC refresh + `ForceOcrRescan` + literal OCR noise filter, and 150%-DPI full visual/UX/perf walkthrough polish |
+| **M6 (`v0.6.0`): Immersion, Persistent Cache & Quick Attach** | **Released ([v0.6.0](https://github.com/luoleyan/ghost-gal/releases/tag/v0.6.0), PR #7)** | Per-game WASAPI volume control with fail-closed `AudioVolume` crash recovery, zero-readback GPU dimming + aspect-compensated 9-tap Gaussian privacy blur, per-game 2,000-entry persistent LRU translation cache, smart picker pinning + read-only engine heuristics (incl. live-verified `CatSystem2`) + fail-closed Quick Reconnect, 4th `SpreadsheetLog` skin + WCAG speaker palette + skin cycle + `.md` export, static-scene WGC refresh + `ForceOcrRescan` + literal OCR noise filter, and 150%-DPI full visual/UX/perf walkthrough polish (first release under `MITNC-1.1`) |
 
 ---
 

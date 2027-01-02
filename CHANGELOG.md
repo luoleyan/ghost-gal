@@ -5,10 +5,10 @@ All notable changes to `GhostGal` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2027-01-02
 
 ### Added
-- **M6 (`v0.6.0`) 沉浸降噪、持久化译文缓存、智能快连与全流程视觉走查打磨 (`feat/m6-immersion-cache-quickattach`)**：
+- **M6 (`v0.6.0`) 沉浸降噪、持久化译文缓存、智能快连与全流程视觉走查打磨 (`89f7b2d`, PR #7)**：
   - **按游戏独立 WASAPI 音量调节 + 预写崩溃恢复 (`M6-1`)**：`WasapiProcessAudioController.TrySetProcessVolume` 精确按目标 PID 调节独立音量（`0%–100%`），配合 `RecoveryJournal` 新增 `MutationKey.AudioVolume` 与 `OriginalAudioVolume` 执行 fail-closed `Intent → Applied → Restored` 预写落盘，老板键静音/恢复不覆盖预设音量，解绑或崩溃重启自动还原；托盘新增音量预设子菜单，控制中心支持实时滑块（未设音量时锚定实时 WASAPI 音量防误拉高）与一键恢复。
   - **零回读 GPU 亮度压暗 + 等向 9-Tap 隐私柔焦 (`M6-2`)**：在 `CropBlit.hlsl` 扩展 `FilterParams` 与 `SourceMetrics (1/srcW, 1/srcH)`，提供亮度压暗（`0%–75%`）与 16:9 等向 9-Tap 高斯隐私柔焦（`0%–100%`），严格零 `Staging` / 零 CPU 回读。
   - **按游戏持久化 LRU 译文缓存 (`M6-3`)**：新增 `PersistentTranslationCacheStore`（`%LOCALAPPDATA%\GhostGal\cache\<safeKey>.json`，2,000 条上限、原子替换、防路径穿越、`.corrupt.*` 自动备份、脱敏告警、零密钥/零本机路径），2s 防抖落盘并具备串行 I/O 世代锁防止并发覆盖与失败丢脏，读档/重开 0ms 秒出译文；脱敏诊断包同步纳入目标音量与缓存统计。
@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **第 4 套办公伪装皮肤 (`SpreadsheetLog`)、角色名语义色与 Markdown 导出 (`M6-5`)**：新增 `ops-metrics-2027.xlsx` 监控数据表皮肤（`SharedSizeGroup` 垂直列齐与直边网格线）、WCAG 对比度校验的确定性角色名着色（`SpeakerColorPalette`）、快捷切肤按钮与全局热键 `CycleDisguiseSkin`（`Ctrl+Alt+K`），以及历史抽屉 `.md` Markdown 表格导出（正确先转义 `\` 再转义 `|`）。
   - **静止画面 WGC 即时刷新、手动强制重扫与 OCR 噪声过滤 (`M6-6`)**：新增 `WgcCaptureSession.RequestFreshFrame()`（锁内重建 `FramePool` + `GraphicsCaptureSession` 并配 `_poolGeneration` 守卫，解决 Windows 11 DWM 100% 静止画面零脏区不出帧问题）、`ForceOcrRescan` 按钮与热键（`Ctrl+Alt+O`）及每游戏字面量 OCR 噪声过滤（内置翻页符/图标清理 + 最多 50 条自定义剔除词，零正则 ReDoS）。
   - **独立 Pro 整分支审查闭环 + 150% DPI 全流程视觉/布局/交互/性能走查**：以 RED→GREEN TDD 修复审查发现的 1 项 Critical（`Dispose()` 计时器释放顺序与竞态）与 9 项 Important；通过 150% DPI 明暗双主题真实渲染截图排查并修复 11 项细节（长标题 `...` 省略无硬切、选中 Tab 胶囊防右边框裁切、滚动条呼吸间距、`CacheStatsChanged` 轻量局部刷新、解除老板键 WGC 去重、动态热键 Tooltip、跨游戏草稿隔离与托盘阻断文案）。
-  - **全量验证与实机遥测**：Debug / Release / `win-x64` 单文件发布均为 **`0` 警告、`0` 错误**；自动化测试 **`188 / 188` PASS**（Core `99/99`、OCR/Trans `20/20`、Win32/E2E `69/69`）；Release Layer 1 基准实测 `DirectComposition` `98` 帧 0 错误、PWS **`69.92 MB`**、稳态多核 CPU **`1.07%`**；完成非破坏性真机 `CatSystem2` (`CoreSystem2`, `144 DPI`, `ZBottom` `51.26 FPS`, 音量/柔焦/静止重扫全通过) 与 100% 静止 `#32770` 弹窗复验（详见 `docs/superpowers/m6/m6-verification-report.md`）。
+  - **全量验证、实机遥测与 GitHub Release `v0.6.0` 发布**：Debug / Release / `win-x64` 单文件发布均为 **`0` 警告、`0` 错误**；自动化测试 **`188 / 188` PASS**（Core `99/99`、OCR/Trans `20/20`、Win32/E2E `69/69`）；空白目录单文件实测 `framework-dependent.exe`（`41.52 MB`）PWS **`65.74 MB`** / CPU **`1.07%`**（`97` 帧 0 错）、`standalone.exe`（`84.37 MB`）PWS `131.92 MB` / CPU **`1.19%`**（`95` 帧 0 错）；标准 Release 目录版 PWS **`69.92 MB`** / CPU **`1.07%`**（`98` 帧 0 错）；完成非破坏性真机 `CatSystem2` (`CoreSystem2`, `144 DPI`, `ZBottom` `51.26 FPS`, 音量/柔焦/静止重扫全通过) 与 100% 静止 `#32770` 弹窗复验（详见 `docs/superpowers/m6/m6-verification-report.md`）。
 
 ### Changed
 - **协议前瞻性切换为 `MITNC-1.1` (`LicenseRef-MITNC-1.1`)**：将根目录 `LICENSE` 更新为最新官方 **MIT + No Capture License (`MITNC-1.1`)**（源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)，`Copyright (c) 2026 GhostGal Contributors`），同步更新 `README.md`、`README.en.md`、`CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/AI_DEVELOPMENT.md`、`src/GhostGal.App/GhostGal.App.csproj` `<Copyright>` 与 `scripts/publish-release.ps1` 注释。`MITNC-1.1` 为**源码可用协议（Source-Available，非 OSI 认证开源）**，与 GPL/AGPL 不兼容，`NC` 指 No Capture（不限制非排除方商用与第 2(d) 条临时 AI 会话推理）；此前已发布的 `v0.3.0`–`v0.5.0` 制品仍维持发布时随附的 `GPL-3.0` 条款不变。
