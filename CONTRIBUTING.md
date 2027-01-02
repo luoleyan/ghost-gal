@@ -17,10 +17,11 @@
    - `src/GhostGal.Capture/D3D11ProjectionRenderer.cs` 中禁止出现 `ResourceUsage.Staging`、`CopyResource`、`CopySubresourceRegion`、`Map` / `MapSubresource`。
    - Layer 2 `TextDisguise` 的 8Hz ROI 差分采样必须物理隔离在 `src/GhostGal.Capture/RoiDiffSampler.cs`，仅在 `TextDisguise` 激活时分配，切离/老板键/解绑立即释放。
 3. **预写崩溃恢复 fail-closed 原则**：
-   - 任何对外部目标窗口或音频状态的修改必须先持久化 `Intent`，再执行系统调用，并在回读确认后更新为 `Applied` 或 `Restored`。
-   - 禁止覆盖尚未完成恢复的 `active-session.json`；禁止在进程身份无法验证或恢复状态不确定（`RestoreUncertain`）时删除恢复日志。
-4. **密钥与供应链完整性原则**：
-   - 翻译 API Key 必须经 Windows DPAPI（`CurrentUser`，`DpapiSecretStore`）加密存入独立 `secrets.bin`，严禁写入 `settings.json`、`profiles.json`、日志或异常提示。
+   - 任何对外部目标窗口或音频状态（静音与独立音量 `AudioVolume`）的修改必须先持久化 `Intent`，再执行系统调用，并在回读确认后更新为 `Applied` 或 `Restored`。
+   - 禁止覆盖尚未完成恢复的 `active-session.json`；禁止在进程身份无法验证或恢复状态不确定（`RestoreUncertain`）时删除恢复日志；损坏日志或未恢复日志存在时必须阻止新附着、一键重连与未记账音频写回。
+4. **密钥、本地缓存与供应链完整性原则**：
+   - 翻译 API Key 必须经 Windows DPAPI（`CurrentUser`，`DpapiSecretStore`）加密存入独立 `secrets.bin`，严禁写入 `settings.json`、`profiles.json`、`cache/*.json`、日志或异常提示。
+   - 持久化译文缓存（`cache/*.json`）必须强制路径穿越校验、原子写入与错误路径脱敏。
    - ONNX 模型导入/下载必须诚实区分“已通过预期 SHA-256 校验”与“仅记录本地哈希”，拒绝 HTTP 200 HTML 错页。
 5. **分层与只读归档边界**：
    - `src/GhostGal.Core` 必须保持纯 `net10.0`，零 Win32/WPF 依赖。
@@ -56,11 +57,11 @@ dotnet test tests/GhostGal.Core.Tests/GhostGal.Core.Tests.csproj -c Debug
 # 3. OCR 与翻译管线测试
 dotnet test tests/GhostGal.OcrAndTranslate.Tests/GhostGal.OcrAndTranslate.Tests.csproj -c Debug
 
-# 4. 跨进程 Win32 / WASAPI / WGC / 桌面穿透与 M3/M4 E2E 集成测试（请在空闲交互桌面执行）
+# 4. 跨进程 Win32 / WASAPI / WGC / 桌面穿透与 M3–M6 E2E 集成测试（请在空闲交互桌面执行）
 dotnet test tests/GhostGal.Platform.Win32.Tests/GhostGal.Platform.Win32.Tests.csproj -c Debug
 
 # 5. （如涉及打包发布）验证 win-x64 单文件发布（须保证 0 警告、0 错误）
-powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.5.0
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Version 0.6.0
 ```
 
 ---
