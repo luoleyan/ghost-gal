@@ -14,25 +14,38 @@ public sealed class TrayIconService : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly Dictionary<TrayVisualState, Icon> _stateIcons;
+    private readonly ToolStripMenuItem _itemQuickReconnect;
     private readonly ToolStripMenuItem _itemHideBoss;
     private readonly ToolStripMenuItem _itemShowBoss;
     private readonly ToolStripMenuItem _itemClickThrough;
     private readonly ToolStripMenuItem _itemMute;
+    private readonly ToolStripMenuItem _itemVolumeMenu;
+    private readonly ToolStripMenuItem _itemVolOriginal;
+    private readonly ToolStripMenuItem _itemVol25;
+    private readonly ToolStripMenuItem _itemVol50;
+    private readonly ToolStripMenuItem _itemVol75;
     private readonly ToolStripMenuItem _itemViewFull;
     private readonly ToolStripMenuItem _itemViewCrop;
     private readonly ToolStripMenuItem _itemViewDisguise;
     private readonly ToolStripMenuItem _itemToggleDisguise;
+    private readonly ToolStripMenuItem _itemCycleSkin;
+    private readonly ToolStripMenuItem _itemForceRescan;
     private readonly ToolStripMenuItem _itemPeek;
     private readonly ToolStripMenuItem _itemCorner;
     private TrayVisualState _currentState = TrayVisualState.Standby;
     private bool _disposed;
 
+    public event Action? MenuOpening;
+    public event Action? QuickReconnectRequested;
     public event Action? OpenPickerRequested;
     public event Action? ControlCenterRequested;
     public event Action? NextCornerRequested;
     public event Action? ToggleDisguiseRequested;
     public event Action<OverlayViewMode>? SwitchViewModeRequested;
+    public event Action? CycleSkinRequested;
+    public event Action? ForceRescanRequested;
     public event Action? ToggleMuteRequested;
+    public event Action<float?>? SetTargetVolumeRequested;
     public event Action? PeekVisualRequested;
     public event Action? HideBossRequested;
     public event Action? ShowFromBossRequested;
@@ -45,6 +58,14 @@ public sealed class TrayIconService : IDisposable
         _stateIcons = AppIconFactory.CreateTrayIconSet(sizePx: 32);
 
         var menu = new ContextMenuStrip();
+        menu.Opening += (_, _) => MenuOpening?.Invoke();
+
+        _itemQuickReconnect = new ToolStripMenuItem("一键重连上次游戏", null, (_, _) => QuickReconnectRequested?.Invoke())
+        {
+            Visible = false,
+            Enabled = false,
+        };
+        menu.Items.Add(_itemQuickReconnect);
         menu.Items.Add("选择 / 附着游戏...", null, (_, _) => OpenPickerRequested?.Invoke());
         menu.Items.Add("控制中心...", null, (_, _) => ControlCenterRequested?.Invoke());
         menu.Items.Add(new ToolStripSeparator());
@@ -54,6 +75,13 @@ public sealed class TrayIconService : IDisposable
         _itemClickThrough = new ToolStripMenuItem("穿透锁定", null, (_, _) => ToggleClickThroughRequested?.Invoke());
         _itemMute = new ToolStripMenuItem("目标进程静音", null, (_, _) => ToggleMuteRequested?.Invoke());
 
+        _itemVolOriginal = new ToolStripMenuItem("恢复原音量 (不改)", null, (_, _) => SetTargetVolumeRequested?.Invoke(null));
+        _itemVol25 = new ToolStripMenuItem("低调音量 25%", null, (_, _) => SetTargetVolumeRequested?.Invoke(0.25f));
+        _itemVol50 = new ToolStripMenuItem("半音 50%", null, (_, _) => SetTargetVolumeRequested?.Invoke(0.50f));
+        _itemVol75 = new ToolStripMenuItem("75%", null, (_, _) => SetTargetVolumeRequested?.Invoke(0.75f));
+        _itemVolumeMenu = new ToolStripMenuItem("目标游戏音量");
+        _itemVolumeMenu.DropDownItems.AddRange([_itemVolOriginal, _itemVol25, _itemVol50, _itemVol75]);
+
         _itemViewFull = new ToolStripMenuItem("完整画面 (FullVisual)", null, (_, _) => SwitchViewModeRequested?.Invoke(OverlayViewMode.FullVisual));
         _itemViewCrop = new ToolStripMenuItem("局部对话条 (CroppedStrip)", null, (_, _) => SwitchViewModeRequested?.Invoke(OverlayViewMode.CroppedStrip));
         _itemViewDisguise = new ToolStripMenuItem("文本伪装 (TextDisguise)", null, (_, _) => SwitchViewModeRequested?.Invoke(OverlayViewMode.TextDisguise));
@@ -61,6 +89,8 @@ public sealed class TrayIconService : IDisposable
         viewMenu.DropDownItems.AddRange([_itemViewFull, _itemViewCrop, _itemViewDisguise]);
 
         _itemToggleDisguise = new ToolStripMenuItem("快速切换文本伪装", null, (_, _) => ToggleDisguiseRequested?.Invoke());
+        _itemCycleSkin = new ToolStripMenuItem("切换伪装皮肤", null, (_, _) => CycleSkinRequested?.Invoke());
+        _itemForceRescan = new ToolStripMenuItem("立即重扫当前句 (OCR)", null, (_, _) => ForceRescanRequested?.Invoke());
         _itemPeek = new ToolStripMenuItem("Peek 闪看原画面", null, (_, _) => PeekVisualRequested?.Invoke());
         _itemCorner = new ToolStripMenuItem("四角瞬移", null, (_, _) => NextCornerRequested?.Invoke());
 
@@ -68,8 +98,11 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(_itemShowBoss);
         menu.Items.Add(_itemClickThrough);
         menu.Items.Add(_itemMute);
+        menu.Items.Add(_itemVolumeMenu);
         menu.Items.Add(viewMenu);
         menu.Items.Add(_itemToggleDisguise);
+        menu.Items.Add(_itemCycleSkin);
+        menu.Items.Add(_itemForceRescan);
         menu.Items.Add(_itemPeek);
         menu.Items.Add(_itemCorner);
         menu.Items.Add(new ToolStripSeparator());
@@ -88,7 +121,22 @@ public sealed class TrayIconService : IDisposable
         UpdateMenuStates(GhostGal.Core.Overlay.OverlayRunState.Detached, clickThrough: false, muted: false, OverlayViewMode.FullVisual);
     }
 
-    public void UpdateMenuStates(GhostGal.Core.Overlay.OverlayRunState runState, bool clickThrough, bool muted, OverlayViewMode viewMode)
+    public void UpdateQuickReconnectState(string? exeName, bool available)
+    {
+        if (_disposed) return;
+        _itemQuickReconnect.Visible = !string.IsNullOrWhiteSpace(exeName);
+        _itemQuickReconnect.Enabled = available;
+        _itemQuickReconnect.Text = available && !string.IsNullOrWhiteSpace(exeName)
+            ? $"一键重连：{exeName}"
+            : (!string.IsNullOrWhiteSpace(exeName) ? $"上次游戏未运行：{exeName}" : "一键重连上次游戏");
+    }
+
+    public void UpdateMenuStates(
+        GhostGal.Core.Overlay.OverlayRunState runState,
+        bool clickThrough,
+        bool muted,
+        OverlayViewMode viewMode,
+        float? targetVolume = null)
     {
         if (_disposed) return;
         bool isAttached = runState != GhostGal.Core.Overlay.OverlayRunState.Detached;
@@ -101,6 +149,13 @@ public sealed class TrayIconService : IDisposable
         _itemClickThrough.Checked = isAttached && clickThrough;
         _itemMute.Enabled = isAttached;
         _itemMute.Checked = isAttached && muted;
+
+        _itemVolumeMenu.Enabled = isAttached;
+        _itemVolOriginal.Checked = isAttached && !targetVolume.HasValue;
+        _itemVol25.Checked = isAttached && targetVolume is { } v25 && Math.Abs(v25 - 0.25f) <= 0.03f;
+        _itemVol50.Checked = isAttached && targetVolume is { } v50 && Math.Abs(v50 - 0.50f) <= 0.03f;
+        _itemVol75.Checked = isAttached && targetVolume is { } v75 && Math.Abs(v75 - 0.75f) <= 0.03f;
+
         _itemViewFull.Enabled = isActive;
         _itemViewCrop.Enabled = isActive;
         _itemViewDisguise.Enabled = isActive;
@@ -108,6 +163,8 @@ public sealed class TrayIconService : IDisposable
         _itemViewCrop.Checked = isAttached && viewMode == OverlayViewMode.CroppedStrip;
         _itemViewDisguise.Checked = isAttached && viewMode == OverlayViewMode.TextDisguise;
         _itemToggleDisguise.Enabled = isActive;
+        _itemCycleSkin.Enabled = isActive && viewMode == OverlayViewMode.TextDisguise;
+        _itemForceRescan.Enabled = isActive && viewMode == OverlayViewMode.TextDisguise;
         _itemPeek.Enabled = isActive && viewMode == OverlayViewMode.TextDisguise;
         _itemCorner.Enabled = isActive;
     }
