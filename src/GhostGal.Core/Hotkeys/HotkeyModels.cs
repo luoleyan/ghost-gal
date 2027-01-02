@@ -37,6 +37,8 @@ public enum HotkeyAction
     OpacityDown = 14,
     ToggleTextDisguise = 15,
     PeekVisual = 16,
+    CycleDisguiseSkin = 17,
+    ForceOcrRescan = 18,
 }
 
 public sealed record HotkeyBinding(
@@ -92,6 +94,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.OpacityDown, AltOnly, 0x6D /* Num- */),
                 new(HotkeyAction.ToggleTextDisguise, AltOnly, 0x6A /* Num* */),
                 new(HotkeyAction.PeekVisual, AltOnly, 0x6F /* Num/ */),
+                new(HotkeyAction.CycleDisguiseSkin, CtrlAlt, 0x6A /* Ctrl+Alt+Num* */),
+                new(HotkeyAction.ForceOcrRescan, CtrlAlt, 0x6F /* Ctrl+Alt+Num/ */),
                 new(HotkeyAction.EmergencyRestore, CtrlAltShift, 0x52 /* R */),
             ],
             HotkeyPresetKind.FunctionKeys =>
@@ -111,6 +115,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.OpacityDown, CtrlAlt, 0x7A /* F11 */),
                 new(HotkeyAction.ToggleTextDisguise, CtrlAlt, 0x7B /* F12 */),
                 new(HotkeyAction.PeekVisual, AltOnly, 0x74 /* F5 */),
+                new(HotkeyAction.CycleDisguiseSkin, CtrlAlt, 0x74 /* Ctrl+Alt+F5 */),
+                new(HotkeyAction.ForceOcrRescan, AltOnly, 0x72 /* Alt+F3 */),
                 new(HotkeyAction.EmergencyRestore, CtrlAltShift, 0x52 /* R */),
             ],
             _ =>
@@ -131,6 +137,8 @@ public static class HotkeyPresets
                 new(HotkeyAction.OpacityDown, CtrlAlt, 0xBD /* OemMinus */),
                 new(HotkeyAction.ToggleTextDisguise, CtrlAlt, 0x54 /* T */),
                 new(HotkeyAction.PeekVisual, CtrlAlt, 0x50 /* P */),
+                new(HotkeyAction.CycleDisguiseSkin, CtrlAlt, 0x4B /* K */),
+                new(HotkeyAction.ForceOcrRescan, CtrlAlt, 0x4F /* O */),
             ],
         };
 

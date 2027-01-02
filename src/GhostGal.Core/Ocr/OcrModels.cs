@@ -34,6 +34,7 @@ public enum DisguiseSkinKind
     Terminal = 0,
     IdeComment = 1,
     MinimalReader = 2,
+    SpreadsheetLog = 3,
 }
 
 public enum OcrPreprocessMode

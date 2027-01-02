@@ -219,6 +219,12 @@ public sealed class LruTranslationCache
     private readonly int _capacity;
     private readonly Dictionary<string, LinkedListNode<(string Key, string Value)>> _map;
     private readonly LinkedList<(string Key, string Value)> _lru = new();
+    private long _hitCount;
+    private long _missCount;
+
+    public int Count { get { lock (_lock) return _map.Count; } }
+    public long HitCount => Volatile.Read(ref _hitCount);
+    public long MissCount => Volatile.Read(ref _missCount);
 
     public LruTranslationCache(int capacity = 512)
     {
@@ -234,9 +240,11 @@ public sealed class LruTranslationCache
             {
                 _lru.Remove(node);
                 _lru.AddFirst(node);
+                Interlocked.Increment(ref _hitCount);
                 value = node.Value.Value;
                 return true;
             }
+            Interlocked.Increment(ref _missCount);
             value = string.Empty;
             return false;
         }
@@ -267,12 +275,44 @@ public sealed class LruTranslationCache
         }
     }
 
+    public IReadOnlyList<KeyValuePair<string, string>> ExportSnapshot()
+    {
+        lock (_lock)
+        {
+            var list = new List<KeyValuePair<string, string>>(_lru.Count);
+            foreach (var item in _lru)
+            {
+                list.Add(new KeyValuePair<string, string>(item.Key, item.Value));
+            }
+            return list;
+        }
+    }
+
+    public void ImportSnapshot(IEnumerable<KeyValuePair<string, string>> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        lock (_lock)
+        {
+            foreach (var kvp in entries)
+            {
+                if (_map.Count >= _capacity) break;
+                if (string.IsNullOrWhiteSpace(kvp.Key) || string.IsNullOrWhiteSpace(kvp.Value)) continue;
+                if (_map.ContainsKey(kvp.Key)) continue;
+                var node = new LinkedListNode<(string, string)>((kvp.Key, kvp.Value));
+                _lru.AddLast(node);
+                _map[kvp.Key] = node;
+            }
+        }
+    }
+
     public void Clear()
     {
         lock (_lock)
         {
             _map.Clear();
             _lru.Clear();
+            Interlocked.Exchange(ref _hitCount, 0);
+            Interlocked.Exchange(ref _missCount, 0);
         }
     }
 }

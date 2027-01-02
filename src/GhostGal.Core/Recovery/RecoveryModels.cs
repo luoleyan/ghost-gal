@@ -25,6 +25,7 @@ public enum MutationKey
     WindowBounds,
     BossKeyVisibility,
     AudioMute,
+    AudioVolume,
 }
 
 public enum MutationStage

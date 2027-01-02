@@ -95,6 +95,71 @@ public static class DialogueHistorySearchFilter
         return sb.ToString();
     }
 
+    public static string FormatMarkdownTranscript(
+        IReadOnlyList<DialogueHistoryEntry> entries,
+        TranslationMode mode,
+        bool includeTimestamps = true)
+    {
+        if (entries is null || entries.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(entries.Count * 96);
+        sb.AppendLine("# GhostGal Dialogue Transcript");
+        sb.AppendLine();
+
+        if (mode == TranslationMode.Bilingual)
+        {
+            sb.AppendLine(includeTimestamps
+                ? "| Time | Speaker | Translation | Original |"
+                : "| Speaker | Translation | Original |");
+            sb.AppendLine(includeTimestamps
+                ? "|---|---|---|---|"
+                : "|---|---|---|");
+        }
+        else
+        {
+            sb.AppendLine(includeTimestamps
+                ? "| Time | Speaker | Dialogue |"
+                : "| Speaker | Dialogue |");
+            sb.AppendLine(includeTimestamps
+                ? "|---|---|---|"
+                : "|---|---|");
+        }
+
+        foreach (var e in entries)
+        {
+            string speaker = EscapeMarkdownCell(string.IsNullOrWhiteSpace(e.Speaker) ? "—" : e.Speaker);
+            string original = EscapeMarkdownCell(e.OriginalText);
+            string translated = EscapeMarkdownCell(!string.IsNullOrWhiteSpace(e.TranslatedText) ? e.TranslatedText : e.OriginalText);
+            string timeCol = includeTimestamps ? $"| {e.TimestampUtc.ToLocalTime():HH:mm:ss} " : string.Empty;
+
+            if (mode == TranslationMode.Bilingual)
+            {
+                string transCell = EscapeMarkdownCell(string.IsNullOrWhiteSpace(e.TranslatedText) ? "—" : e.TranslatedText);
+                sb.Append(timeCol).Append("| ").Append(speaker).Append(" | ").Append(transCell).Append(" | ").Append(original).AppendLine(" |");
+            }
+            else
+            {
+                string line = mode == TranslationMode.TranslatedOnly ? translated : original;
+                sb.Append(timeCol).Append("| ").Append(speaker).Append(" | ").Append(line).AppendLine(" |");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string EscapeMarkdownCell(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        return text
+            .Replace("\r\n", "<br/>", StringComparison.Ordinal)
+            .Replace("\n", "<br/>", StringComparison.Ordinal)
+            .Replace("\r", "<br/>", StringComparison.Ordinal)
+            .Replace("|", @"\|", StringComparison.Ordinal);
+    }
+
     private static bool MatchesAllTokens(DialogueHistoryEntry entry, string[] tokens)
     {
         foreach (string token in tokens)

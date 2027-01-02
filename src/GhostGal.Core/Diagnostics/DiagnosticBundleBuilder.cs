@@ -18,7 +18,9 @@ public static class DiagnosticBundleBuilder
         string? activeWarnings,
         IReadOnlyList<string> hotkeysSummary,
         IReadOnlyList<DiagnosticLogEntry> entries,
-        IReadOnlyList<string?>? secretsToScrub = null)
+        IReadOnlyList<string?>? secretsToScrub = null,
+        string? targetVolumeSummary = null,
+        string? cacheStatsSummary = null)
     {
         var sb = new StringBuilder(2048);
         sb.AppendLine($"=== GhostGal Diagnostic Bundle (v{appVersion}) ===");
@@ -29,6 +31,14 @@ public static class DiagnosticBundleBuilder
         sb.AppendLine($"WgcBorderlessStatus: {borderlessStatus}");
         sb.AppendLine($"StowStrategy: {stowStrategy}");
         sb.AppendLine($"ViewMode: {viewMode}");
+        if (!string.IsNullOrWhiteSpace(targetVolumeSummary))
+        {
+            sb.AppendLine($"TargetVolume: {targetVolumeSummary}");
+        }
+        if (!string.IsNullOrWhiteSpace(cacheStatsSummary))
+        {
+            sb.AppendLine($"TranslationCache: {cacheStatsSummary}");
+        }
         sb.AppendLine($"ActiveWarnings: {(string.IsNullOrWhiteSpace(activeWarnings) ? "None" : activeWarnings)}");
         sb.AppendLine();
 

@@ -26,10 +26,51 @@ public sealed record DialogueHistoryEntry(
 public sealed class DialogueStabilizer
 {
     private const long TypewriterWindowMs = 1500;
+    private const string BuiltInControlSymbols = "▼▽▲△◆◇■□♪♫★☆▶▷◀◁●○◎►◄";
 
     private string _lastText = string.Empty;
     private string? _lastSpeaker;
     private long _lastEmitMs = long.MinValue;
+
+    public static string ApplyNoiseFilter(
+        string? raw,
+        bool stripControlSymbols,
+        IReadOnlyList<string>? customNoiseTerms)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string text = raw;
+        if (customNoiseTerms is not null && customNoiseTerms.Count > 0)
+        {
+            int limit = Math.Min(customNoiseTerms.Count, 50);
+            for (int i = 0; i < limit; i++)
+            {
+                string term = customNoiseTerms[i];
+                if (!string.IsNullOrWhiteSpace(term))
+                {
+                    text = text.Replace(term, " ", StringComparison.Ordinal);
+                }
+            }
+        }
+
+        if (stripControlSymbols)
+        {
+            var sb = new StringBuilder(text.Length);
+            foreach (char ch in text)
+            {
+                if (BuiltInControlSymbols.IndexOf(ch) < 0)
+                {
+                    sb.Append(ch);
+                }
+            }
+            text = sb.ToString();
+        }
+
+        return NormalizeText(text);
+    }
 
     public static string NormalizeText(string? raw)
     {
@@ -79,15 +120,29 @@ public sealed class DialogueStabilizer
         return cjkClean.ToString();
     }
 
-    public StabilizedDialogue? Process(string? rawText, string? rawSpeaker, long nowMs)
+    public StabilizedDialogue? Process(
+        string? rawText,
+        string? rawSpeaker,
+        long nowMs,
+        bool stripControlSymbols = false,
+        IReadOnlyList<string>? customNoiseTerms = null)
     {
-        string normalized = NormalizeText(rawText);
+        bool applyFilter = stripControlSymbols || (customNoiseTerms is not null && customNoiseTerms.Count > 0);
+        string normalized = applyFilter
+            ? ApplyNoiseFilter(rawText, stripControlSymbols, customNoiseTerms)
+            : NormalizeText(rawText);
         if (string.IsNullOrEmpty(normalized))
         {
             return null;
         }
 
-        string? speaker = string.IsNullOrWhiteSpace(rawSpeaker) ? null : NormalizeText(rawSpeaker);
+        string? speaker = string.IsNullOrWhiteSpace(rawSpeaker)
+            ? null
+            : (applyFilter ? ApplyNoiseFilter(rawSpeaker, stripControlSymbols, customNoiseTerms) : NormalizeText(rawSpeaker));
+        if (string.IsNullOrWhiteSpace(speaker))
+        {
+            speaker = null;
+        }
         if (string.Equals(normalized, _lastText, StringComparison.Ordinal) &&
             string.Equals(speaker, _lastSpeaker, StringComparison.Ordinal))
         {
