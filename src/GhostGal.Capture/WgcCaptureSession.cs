@@ -163,14 +163,16 @@ public sealed class WgcCaptureSession : IDisposable
 
     /// <summary>
     /// Prompts Windows Graphics Capture to emit an immediate fresh frame even when the target window
-    /// is completely static (e.g., idle ADV dialogue scene on TextDisguise entry or manual ForceOcrRescan).
+    /// is 100% static with zero DWM dirty rects (e.g., idle ADV dialogue scene on TextDisguise entry
+    /// or manual ForceOcrRescan). Recreates only the lightweight GraphicsCaptureSession on the existing
+    /// item and frame pool so Win11 DWM always delivers an immediate initial snapshot frame.
     /// Strictly no-op when paused, not started, or disposed.
     /// </summary>
     public bool RequestFreshFrame()
     {
         lock (_stateLock)
         {
-            if (_disposed || _paused || _framePool is null || _winrtDevice is null ||
+            if (_disposed || _paused || _framePool is null || _item is null || _winrtDevice is null ||
                 _lastSize.Width <= 0 || _lastSize.Height <= 0)
             {
                 return false;
@@ -178,11 +180,25 @@ public sealed class WgcCaptureSession : IDisposable
 
             try
             {
-                _framePool.Recreate(
+                // WinRT WGC permits only one GraphicsCaptureSession per FramePool; recreate both
+                // while keeping _item, _winrtDevice, and _callbackBarrier intact so Win11 DWM
+                // immediately emits a live snapshot frame even on 100% static windows.
+                try { _session?.Dispose(); } catch { }
+                _session = null;
+                try { _framePool.FrameArrived -= OnFrameArrived; } catch { }
+                try { _framePool.Dispose(); } catch { }
+
+                _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
                     _winrtDevice,
                     DirectXPixelFormat.B8G8R8A8UIntNormalized,
                     numberOfBuffers: 2,
                     _lastSize);
+                _framePool.FrameArrived += OnFrameArrived;
+
+                _session = _framePool.CreateCaptureSession(_item);
+                TryDisableCursor(_session);
+                ApplyBorderlessPropertyLocked(_session, LastBorderlessStatus?.AccessStatus ?? "Cached");
+                _session.StartCapture();
                 return true;
             }
             catch

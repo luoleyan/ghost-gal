@@ -184,35 +184,68 @@ public sealed class M6CaptureFilterAndRescanTests : IDisposable
         using var wgc = new WgcCaptureSession();
         Assert.False(wgc.RequestFreshFrame());
 
-        using var dummy = TestDummyHandle.Start(_tempDir, "--adv-mode", "StaticWgc");
-        var hr = D3D11.D3D11CreateDevice(
-            null,
-            DriverType.Hardware,
-            DeviceCreationFlags.BgraSupport,
-            [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0],
-            out ID3D11Device? device,
-            out ID3D11DeviceContext? context);
-        Assert.True(hr.Success && device is not null && context is not null);
-
-        using (device)
-        using (context)
+        Exception? staEx = null;
+        var thread = new Thread(() =>
         {
-            int frameCount = 0;
-            wgc.Start(dummy.Hwnd, device!, (_, _, _) => Interlocked.Increment(ref frameCount));
+            try
+            {
+                var hr = D3D11.D3D11CreateDevice(
+                    null,
+                    DriverType.Hardware,
+                    DeviceCreationFlags.BgraSupport,
+                    [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0],
+                    out ID3D11Device? device,
+                    out ID3D11DeviceContext? context);
+                Assert.True(hr.Success && device is not null && context is not null);
 
-            var waitInitial = DateTime.UtcNow.AddSeconds(3);
-            while (DateTime.UtcNow < waitInitial && Volatile.Read(ref frameCount) == 0) Thread.Sleep(30);
+                using (device)
+                using (context)
+                using (var staticForm = new System.Windows.Forms.Form
+                {
+                    Text = "GhostGal_StaticWgcTest",
+                    Width = 320,
+                    Height = 200,
+                    ShowInTaskbar = false,
+                    StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                    Left = 180,
+                    Top = 180,
+                })
+                {
+                    staticForm.Show();
+                    System.Windows.Forms.Application.DoEvents();
 
-            int beforeRefresh = Volatile.Read(ref frameCount);
-            Assert.True(wgc.RequestFreshFrame());
+                    int frameCount = 0;
+                    wgc.Start((long)staticForm.Handle, device!, (_, _, _) => Interlocked.Increment(ref frameCount));
 
-            var waitRefresh = DateTime.UtcNow.AddSeconds(3);
-            while (DateTime.UtcNow < waitRefresh && Volatile.Read(ref frameCount) <= beforeRefresh) Thread.Sleep(30);
-            Assert.True(Volatile.Read(ref frameCount) > beforeRefresh, "Expected RequestFreshFrame to deliver a new WGC frame.");
+                    var waitInitial = DateTime.UtcNow.AddSeconds(3);
+                    while (DateTime.UtcNow < waitInitial && Volatile.Read(ref frameCount) == 0) Thread.Sleep(30);
+                    Assert.True(Volatile.Read(ref frameCount) >= 1, "Expected initial WGC frame on static window.");
 
-            Assert.True(wgc.Pause());
-            Assert.False(wgc.RequestFreshFrame());
-            Assert.Equal(0, wgc.CallbacksExecutedAfterPause);
-        }
+                    // Let initial DWM burst settle so window is genuinely 100% static.
+                    Thread.Sleep(400);
+                    int beforeRefresh = Volatile.Read(ref frameCount);
+                    Thread.Sleep(300);
+                    Assert.Equal(beforeRefresh, Volatile.Read(ref frameCount));
+
+                    Assert.True(wgc.RequestFreshFrame());
+
+                    var waitRefresh = DateTime.UtcNow.AddSeconds(3);
+                    while (DateTime.UtcNow < waitRefresh && Volatile.Read(ref frameCount) <= beforeRefresh) Thread.Sleep(30);
+                    Assert.True(Volatile.Read(ref frameCount) > beforeRefresh, "Expected RequestFreshFrame to deliver a new WGC frame on a 100% static window.");
+
+                    Assert.True(wgc.Pause());
+                    Assert.False(wgc.RequestFreshFrame());
+                    Assert.Equal(0, wgc.CallbacksExecutedAfterPause);
+                }
+            }
+            catch (Exception ex)
+            {
+                staEx = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(15000));
+        if (staEx is not null) throw staEx;
     }
 }
