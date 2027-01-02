@@ -2363,6 +2363,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
     private void OnChromeBossKeyRequested() => EnterBossHidden();
     private void OnChromeDetachRequested() => DetachAndRestore();
     private void OnDisguiseAdvanceRequested() => ExecuteGameAction(GameActionType.Next);
+    private void OnDisguiseCycleSkinRequested() => CycleDisguiseSkin();
+    private void OnDisguiseForceRescanRequested() => ForceOcrRescan();
     private void OnDisguiseRetranslateRequested(long sequenceId) => ForceRetranslateEntry(sequenceId);
     private void OnDisguiseAddGlossaryRequested(string source, string suggestedTarget)
     {
@@ -2376,6 +2378,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
         host.DisguiseView.PeekRequested += OnChromePeekRequested;
         host.DisguiseView.AdvanceRequested += OnDisguiseAdvanceRequested;
         host.DisguiseView.ControlCenterRequested += OnChromeControlCenterRequested;
+        host.DisguiseView.CycleSkinRequested += OnDisguiseCycleSkinRequested;
+        host.DisguiseView.ForceRescanRequested += OnDisguiseForceRescanRequested;
         host.DisguiseView.RetranslateRequested += OnDisguiseRetranslateRequested;
         host.DisguiseView.AddGlossaryRequested += OnDisguiseAddGlossaryRequested;
         _disguiseEventsWired = true;
@@ -2416,6 +2420,8 @@ public sealed class AppLifecycleCoordinator : IDisposable
             host.DisguiseView.PeekRequested -= OnChromePeekRequested;
             host.DisguiseView.AdvanceRequested -= OnDisguiseAdvanceRequested;
             host.DisguiseView.ControlCenterRequested -= OnChromeControlCenterRequested;
+            host.DisguiseView.CycleSkinRequested -= OnDisguiseCycleSkinRequested;
+            host.DisguiseView.ForceRescanRequested -= OnDisguiseForceRescanRequested;
             host.DisguiseView.RetranslateRequested -= OnDisguiseRetranslateRequested;
             host.DisguiseView.AddGlossaryRequested -= OnDisguiseAddGlossaryRequested;
             _disguiseEventsWired = false;

@@ -53,6 +53,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     private static readonly MediaFontFamily UiFont = new("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
     private static readonly SolidColorBrush DarkCommentBrush = CreateFrozenBrush(0x6A, 0x99, 0x55);
     private static readonly SolidColorBrush LightCommentBrush = CreateFrozenBrush(0x00, 0x80, 0x00);
+    private static readonly Dictionary<RgbColor, SolidColorBrush> SpeakerBrushCache = new();
 
     private DisguiseSkinKind _skin = DisguiseSkinKind.Terminal;
     private TranslationMode _translationMode = TranslationMode.OriginalOnly;
@@ -83,6 +84,8 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public event Action? PeekRequested;
     public event Action? AdvanceRequested;
     public event Action? ControlCenterRequested;
+    public event Action? CycleSkinRequested;
+    public event Action? ForceRescanRequested;
     public event Action<long>? RetranslateRequested;
     public event Action<string, string>? AddGlossaryRequested;
 
@@ -96,6 +99,26 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     public string EffectiveStatusRightText => TxtStatusRight.Text;
     public double EffectiveFontSize => _fontSize;
     public double EffectiveLineHeightMultiplier => _lineHeightMultiplier;
+
+    public IReadOnlyList<DisguiseLineRow> GetRenderedRowsSnapshot() =>
+        DialogueLinesList.ItemsSource is IReadOnlyList<DisguiseLineRow> rows ? rows : [];
+
+    public void TriggerCycleSkin() => CycleSkinRequested?.Invoke();
+    public void TriggerForceRescan() => ForceRescanRequested?.Invoke();
+
+    private static SolidColorBrush ResolveSpeakerBrush(string speaker, ResolvedTheme theme)
+    {
+        var rgb = SpeakerColorPalette.Resolve(speaker, theme);
+        lock (SpeakerBrushCache)
+        {
+            if (!SpeakerBrushCache.TryGetValue(rgb, out var brush))
+            {
+                brush = CreateFrozenBrush(rgb.R, rgb.G, rgb.B);
+                SpeakerBrushCache[rgb] = brush;
+            }
+            return brush;
+        }
+    }
 
     public StealthTextView()
     {
@@ -237,6 +260,29 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
 
         string transcript = BuildFormattedTranscript(includeTimestamps: true);
         File.WriteAllText(filePath, transcript, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    public string BuildFormattedMarkdownTranscript(bool includeTimestamps = true)
+    {
+        var source = _isHistoryDrawerOpen ? _currentDisplayedEntries : _history;
+        return DialogueHistorySearchFilter.FormatMarkdownTranscript(source, _translationMode, includeTimestamps);
+    }
+
+    public void ExportMarkdownTranscriptToFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Export path cannot be empty.", nameof(filePath));
+        }
+
+        string? dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        string md = BuildFormattedMarkdownTranscript(includeTimestamps: true);
+        File.WriteAllText(filePath, md, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     public void UpdateDialogue(IReadOnlyList<DialogueHistoryEntry> history)
@@ -401,6 +447,9 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             {
                 string timeStamp = e.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
                 string prefix = string.IsNullOrEmpty(speakerTag) ? $"[{timeStamp} INF]" : $"[{timeStamp} {speakerTag}]";
+                MediaBrush prefixBrush = !string.IsNullOrEmpty(speakerTag)
+                    ? ResolveSpeakerBrush(speakerTag, isDark ? ResolvedTheme.Dark : ResolvedTheme.Light)
+                    : (isLatest ? successBrush : mutedBrush);
                 rows.Add(new DisguiseLineRow(
                     SequenceId: e.SequenceId,
                     Speaker: e.Speaker,
@@ -419,12 +468,47 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     PrimaryLineHeight: primaryLineHeight,
                     SecondaryLineHeight: secondaryLineHeight,
                     PrimaryFontWeight: isLatest ? FontWeights.SemiBold : FontWeights.Normal,
-                    PrefixBrush: isLatest ? successBrush : mutedBrush,
+                    PrefixBrush: prefixBrush,
                     PrimaryBrush: isLatest ? primaryBrush : secondaryBrush,
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
                     RowBorderBrush: isLatest ? subtleBorder : MediaBrushes.Transparent,
                     RowBorderThickness: isLatest ? new Thickness(1) : new Thickness(0)));
+            }
+            else if (_skin == DisguiseSkinKind.SpreadsheetLog)
+            {
+                string timeStamp = e.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
+                string moduleCol = string.IsNullOrEmpty(speakerTag) ? "CORE" : speakerTag;
+                string statusCol = e.FromCache ? "CACHE" : "SYNC";
+                string prefix = $"{timeStamp} | {moduleCol} | {statusCol}";
+                MediaBrush prefixBrush = !string.IsNullOrEmpty(speakerTag)
+                    ? ResolveSpeakerBrush(speakerTag, isDark ? ResolvedTheme.Dark : ResolvedTheme.Light)
+                    : (isLatest ? accentBrush : mutedBrush);
+
+                rows.Add(new DisguiseLineRow(
+                    SequenceId: e.SequenceId,
+                    Speaker: e.Speaker,
+                    OriginalText: e.OriginalText,
+                    TranslatedText: e.TranslatedText,
+                    LinePrefix: prefix,
+                    PrefixVisibility: Visibility.Visible,
+                    PrimaryLine: mainText,
+                    SecondaryLine: string.IsNullOrWhiteSpace(subText) ? string.Empty : $"↳ {subText}",
+                    SecondaryVisibility: string.IsNullOrWhiteSpace(subText) ? Visibility.Collapsed : Visibility.Visible,
+                    CopyText: copyText,
+                    ContentFontFamily: MonoFont,
+                    PrefixFontSize: secondaryFontSize,
+                    PrimaryFontSize: primaryFontSize,
+                    SecondaryFontSize: secondaryFontSize,
+                    PrimaryLineHeight: primaryLineHeight,
+                    SecondaryLineHeight: secondaryLineHeight,
+                    PrimaryFontWeight: isLatest ? FontWeights.SemiBold : FontWeights.Normal,
+                    PrefixBrush: prefixBrush,
+                    PrimaryBrush: isLatest ? primaryBrush : secondaryBrush,
+                    SecondaryBrush: mutedBrush,
+                    RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
+                    RowBorderBrush: subtleBorder,
+                    RowBorderThickness: new Thickness(0, 0, 0, 1)));
             }
             else if (_skin == DisguiseSkinKind.IdeComment)
             {
@@ -462,6 +546,9 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
             }
             else
             {
+                MediaBrush speakerBrush = !string.IsNullOrEmpty(speakerTag)
+                    ? ResolveSpeakerBrush(speakerTag, isDark ? ResolvedTheme.Dark : ResolvedTheme.Light)
+                    : accentBrush;
                 rows.Add(new DisguiseLineRow(
                     SequenceId: e.SequenceId,
                     Speaker: e.Speaker,
@@ -480,7 +567,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
                     PrimaryLineHeight: primaryLineHeight,
                     SecondaryLineHeight: secondaryLineHeight,
                     PrimaryFontWeight: isLatest ? FontWeights.SemiBold : FontWeights.Normal,
-                    PrefixBrush: accentBrush,
+                    PrefixBrush: speakerBrush,
                     PrimaryBrush: isLatest ? primaryBrush : secondaryBrush,
                     SecondaryBrush: mutedBrush,
                     RowBackground: isLatest ? cardBrush : MediaBrushes.Transparent,
@@ -562,6 +649,7 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         {
             DisguiseSkinKind.IdeComment => ("DialoguePipeline.cs — ReadOnly (UTF-8)", "UTF-8 · Spaces: 4 · C#"),
             DisguiseSkinKind.MinimalReader => ("Notes — Reading Strip", "Synced · Plain Text"),
+            DisguiseSkinKind.SpreadsheetLog => ("ops-metrics-2027.xlsx — Live Feed [Sync: OK]", "Sheet1 · Pivot: Active · AutoSave"),
             _ => ("dotnet watch — build output [0 warnings]", "build: passing · 0 warnings"),
         };
 
@@ -621,6 +709,34 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
         {
             ExportTranscriptToFile(dlg.FileName);
             SetStatusBanner($"已导出 {_currentDisplayedEntries.Count} 条台词至 {Path.GetFileName(dlg.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            SetStatusBanner($"导出失败: {PathSanitizer.SanitizeText(ex.Message)}", isError: true);
+        }
+    }
+
+    private void OnExportMarkdownClick(object sender, RoutedEventArgs e)
+    {
+        if (_currentDisplayedEntries.Count == 0)
+        {
+            SetStatusBanner("当前没有可导出的历史台词");
+            return;
+        }
+
+        using var dlg = new System.Windows.Forms.SaveFileDialog
+        {
+            Title = "导出 GhostGal Markdown 历史表格",
+            Filter = "Markdown 文件 (*.md)|*.md",
+            DefaultExt = "md",
+            FileName = $"ghostgal-history-{DateTime.Now:yyyyMMdd-HHmm}.md",
+        };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+        try
+        {
+            ExportMarkdownTranscriptToFile(dlg.FileName);
+            SetStatusBanner($"已导出 {_currentDisplayedEntries.Count} 条 Markdown 记录至 {Path.GetFileName(dlg.FileName)}");
         }
         catch (Exception ex)
         {
@@ -733,4 +849,6 @@ public partial class StealthTextView : System.Windows.Controls.UserControl
     private void OnPeekClick(object sender, RoutedEventArgs e) => PeekRequested?.Invoke();
     private void OnAdvanceClick(object sender, RoutedEventArgs e) => AdvanceRequested?.Invoke();
     private void OnControlCenterClick(object sender, RoutedEventArgs e) => ControlCenterRequested?.Invoke();
+    private void OnCycleSkinClick(object sender, RoutedEventArgs e) => TriggerCycleSkin();
+    private void OnForceRescanClick(object sender, RoutedEventArgs e) => TriggerForceRescan();
 }

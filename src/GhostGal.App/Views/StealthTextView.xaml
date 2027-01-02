@@ -49,6 +49,16 @@
             Padding="10,4">
       <DockPanel>
         <StackPanel x:Name="HeaderActionPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="BtnRescan"
+                  Content="重扫"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="强制立即重扫当前对话框 (Ctrl+Alt+O)"
+                  Click="OnForceRescanClick" />
+          <Button x:Name="BtnCycleSkin"
+                  Content="切肤"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="循环切换 4 套办公伪装皮肤 (Ctrl+Alt+K)"
+                  Click="OnCycleSkinClick" />
           <Button x:Name="BtnHistoryToggle"
                   Content="历史 (0)"
                   Style="{StaticResource GhostChromeButtonStyle}"
@@ -109,6 +119,11 @@
                   Style="{StaticResource GhostChromeButtonStyle}"
                   ToolTip="将当前筛选结果导出为 UTF-8 文本文件"
                   Click="OnExportHistoryClick" />
+          <Button x:Name="BtnExportMarkdown"
+                  Content="导出 .md"
+                  Style="{StaticResource GhostChromeButtonStyle}"
+                  ToolTip="将当前筛选结果导出为 Markdown 表格文件"
+                  Click="OnExportMarkdownClick" />
         </StackPanel>
         <Grid VerticalAlignment="Center">
           <TextBox x:Name="TxtHistorySearch"
@@ -173,6 +188,7 @@
                   <MenuItem Header="复制原文" Click="OnContextCopyOriginalClick" />
                   <MenuItem Header="复制译文" Click="OnContextCopyTranslationClick" />
                   <Separator />
+                  <MenuItem Header="立即重扫当前对话 (OCR)" Click="OnForceRescanClick" />
                   <MenuItem Header="强制重译该句" Click="OnContextRetranslateClick" />
                   <MenuItem Header="将角色名加入术语表..." Click="OnContextAddSpeakerGlossaryClick" />
                   <MenuItem Header="以原文预填术语表..." Click="OnContextAddOriginalGlossaryClick" />
