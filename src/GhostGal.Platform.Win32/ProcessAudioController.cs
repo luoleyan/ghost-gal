@@ -17,6 +17,7 @@ public interface IProcessAudioController
 {
     ProcessAudioState TryGetProcessAudioState(int targetPid);
     bool TrySetProcessMute(int targetPid, bool muted);
+    bool TrySetProcessVolume(int targetPid, float volume01);
 }
 
 /// <summary>
@@ -65,6 +66,24 @@ public sealed class WasapiProcessAudioController : IProcessAudioController
             {
                 matched++;
                 simpleVolume.SetMute(muted, in eventCtx);
+            });
+            return matched > 0;
+        }, _ => false);
+    }
+
+    public bool TrySetProcessVolume(int targetPid, float volume01)
+    {
+        if (targetPid <= 0 || !float.IsFinite(volume01)) return false;
+        float clamped = Math.Clamp(volume01, 0.0f, 1.0f);
+
+        return ExecuteOnComContext(() =>
+        {
+            int matched = 0;
+            Guid eventCtx = Guid.Empty;
+            WithMatchingSessions(targetPid, simpleVolume =>
+            {
+                matched++;
+                simpleVolume.SetMasterVolume(clamped, in eventCtx);
             });
             return matched > 0;
         }, _ => false);

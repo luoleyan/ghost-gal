@@ -51,6 +51,7 @@ public static class TargetWindowStower
             [MutationKey.WindowBounds] = MutationStage.None,
             [MutationKey.BossKeyVisibility] = MutationStage.None,
             [MutationKey.AudioMute] = MutationStage.None,
+            [MutationKey.AudioVolume] = MutationStage.None,
         };
 
         var journal = new RecoveryJournal(1, identity, snapshot, stages, DateTimeOffset.UtcNow);
@@ -384,6 +385,61 @@ public static class TargetWindowStower
         return ok;
     }
 
+    /// <summary>
+    /// Write-ahead journaled per-process master volume control so detach, exit, or crash recovery
+    /// always restores the target process's OriginalAudioVolume. Passing null restores original volume.
+    /// </summary>
+    public static bool SetManualAudioVolume(
+        int pid,
+        float? targetVolume01,
+        string journalPath,
+        IProcessAudioController audio)
+    {
+        RecoveryJournal? journal = null;
+        try
+        {
+            journal = RecoveryJournalStore.TryLoad(journalPath);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            journal = null;
+        }
+
+        if (journal is null)
+        {
+            return targetVolume01.HasValue && audio.TrySetProcessVolume(pid, Math.Clamp(targetVolume01.Value, 0.0f, 1.0f));
+        }
+
+        float originalVol = Math.Clamp(journal.OriginalSnapshot.OriginalAudioVolume, 0.0f, 1.0f);
+        float desiredVol = targetVolume01.HasValue && float.IsFinite(targetVolume01.Value)
+            ? Math.Clamp(targetVolume01.Value, 0.0f, 1.0f)
+            : originalVol;
+
+        var stages = new Dictionary<MutationKey, MutationStage>(journal.Stages)
+        {
+            [MutationKey.AudioVolume] = MutationStage.Intent,
+        };
+        journal = WriteJournal(journalPath, journal, stages);
+
+        bool ok = audio.TrySetProcessVolume(pid, desiredVol);
+        if (ok)
+        {
+            stages[MutationKey.AudioVolume] = Math.Abs(desiredVol - originalVol) <= 0.01f
+                ? MutationStage.Restored
+                : MutationStage.Applied;
+        }
+        else
+        {
+            var verify = audio.TryGetProcessAudioState(pid);
+            bool confirmedOriginal = !verify.SessionFound ||
+                                     (verify.Error is null && Math.Abs(verify.Volume - originalVol) <= 0.02f);
+            stages[MutationKey.AudioVolume] = confirmedOriginal ? MutationStage.DegradedNoEffect : MutationStage.Intent;
+        }
+
+        WriteJournal(journalPath, journal, stages);
+        return ok;
+    }
+
     public static RestoreReport RestoreFromJournal(
         string journalPath,
         IProcessAudioController audio,
@@ -587,6 +643,29 @@ public static class TargetWindowStower
             else
             {
                 stages[MutationKey.AudioMute] = MutationStage.Restored;
+            }
+            journal = WriteJournal(journalPath, journal, stages);
+        }
+
+        if (toRestore.Contains(MutationKey.AudioVolume))
+        {
+            float targetOriginalVol = Math.Clamp(snap.OriginalAudioVolume, 0.0f, 1.0f);
+            var audioNow = audio.TryGetProcessAudioState(journal.Identity.Pid);
+            if (!audioNow.SessionFound)
+            {
+                stages[MutationKey.AudioVolume] = MutationStage.Restored;
+            }
+            else if (Math.Abs(audioNow.Volume - targetOriginalVol) > 0.02f)
+            {
+                bool ok = audio.TrySetProcessVolume(journal.Identity.Pid, targetOriginalVol);
+                var verify = audio.TryGetProcessAudioState(journal.Identity.Pid);
+                bool volOk = ok && (!verify.SessionFound || Math.Abs(verify.Volume - targetOriginalVol) <= 0.02f);
+                stages[MutationKey.AudioVolume] = volOk ? MutationStage.Restored : MutationStage.RestoreUncertain;
+                if (!volOk) diagnostics.Add($"AudioVolume restore failed (expected Vol={targetOriginalVol:0.00}, got={verify.Volume:0.00}, error={verify.Error})");
+            }
+            else
+            {
+                stages[MutationKey.AudioVolume] = MutationStage.Restored;
             }
             journal = WriteJournal(journalPath, journal, stages);
         }
